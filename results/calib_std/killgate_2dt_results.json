@@ -1,0 +1,47 @@
+{
+  "total_elapsed_s": 190.4,
+  "runs": [
+    {
+      "bench": "visual_bandpass_offset",
+      "arm": "standard_mrope",
+      "seed": 0,
+      "params": 76800,
+      "train_loss": 2.7654,
+      "elapsed_s": 187.85,
+      "metrics": {
+        "fixed1_interior": 0.0898,
+        "id_F20_all": 0.1055,
+        "id_F20_interior": 0.0781,
+        "ood_F60_interior": 0.0898,
+        "ood_F96_interior": 0.0781,
+        "layer0_vis_clock_F20": 19.0,
+        "layer0_vis_clock_F60": 59.0
+      }
+    },
+    {
+      "bench": "visual_kv_overwrite",
+      "arm": "standard_mrope",
+      "seed": 0,
+      "params": 78464,
+      "train_loss": 3.3617,
+      "elapsed_s": 169.03,
+      "metrics": {
+        "spatial_lastframe": 0.0469,
+        "id_F16_overwritten_acc": 0.0312,
+        "id_F16_stale_err": 0.0469,
+        "id_F16_untouched_acc": 0.0352,
+        "ood_fps4x_F64_overwritten_acc": 0.0625,
+        "ood_fps4x_F64_stale_err": 0.0508,
+        "ood_fps4x_F64_untouched_acc": 0.0391,
+        "ood_fps8x_F128_overwritten_acc": 0.0625,
+        "ood_fps8x_F128_stale_err": 0.0742,
+        "ood_fps8x_F128_untouched_acc": 0.0273,
+        "ood_updates12_F64_overwritten_acc": 0.0234,
+        "ood_updates12_F64_stale_err": 0.1992,
+        "ood_updates12_F64_untouched_acc": 0.0273,
+        "layer0_vis_clock_F16": 15.0,
+        "layer0_vis_clock_F64": 63.0
+      }
+    }
+  ]
+}

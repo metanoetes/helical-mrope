@@ -1,0 +1,182 @@
+{
+  "tokenize": {
+    "total_frames": 313094,
+    "fps": 30,
+    "vocab_size": 8192,
+    "static_30fps": 0.8226,
+    "flicker_aba_30fps": 0.0179,
+    "episodes": 85,
+    "n_val_eps": 16,
+    "elapsed_s": 145.6,
+    "est_cost_usd": 0.1739
+  },
+  "train_eval": {
+    "elapsed_s": 1434.8,
+    "est_cost_usd": 1.7138,
+    "arms": {
+      "standard_mrope_w2ruler": {
+        "train_s": 294.5,
+        "id24_5fps": {
+          "ov": 4.5659,
+          "ch": 6.1073,
+          "st": 3.4283
+        },
+        "fps3x_72f_15fps": {
+          "ov": 4.2165,
+          "ch": 5.8982,
+          "st": 3.6211
+        },
+        "fps6x_144f_30fps": {
+          "ov": 4.1171,
+          "ch": 5.916,
+          "st": 3.7568,
+          "mid_re": 5.2075
+        },
+        "long10x_240f_30fps": {
+          "ov": 4.0487,
+          "ch": 5.8889,
+          "st": 3.7057,
+          "mid_re": 5.4062
+        },
+        "pause64": {
+          "f76_ch": 6.4026,
+          "df76": 0.1723,
+          "post_ch": 6.2616,
+          "dall": 0.1107
+        },
+        "eviction": {
+          "sink_matched_flagship": {
+            "kv_ret": 0.2431,
+            "ov": 4.2037,
+            "ch": 6.0489,
+            "st": 3.8115,
+            "mid_re": 5.4206
+          }
+        }
+      },
+      "hope_hybrid_t_w2ruler": {
+        "train_s": 293.9,
+        "id24_5fps": {
+          "ov": 4.5275,
+          "ch": 6.0866,
+          "st": 3.3769
+        },
+        "fps3x_72f_15fps": {
+          "ov": 4.1731,
+          "ch": 5.881,
+          "st": 3.5684
+        },
+        "fps6x_144f_30fps": {
+          "ov": 4.0842,
+          "ch": 5.915,
+          "st": 3.7175,
+          "mid_re": 5.2065
+        },
+        "long10x_240f_30fps": {
+          "ov": 4.0336,
+          "ch": 5.8597,
+          "st": 3.6932,
+          "mid_re": 5.3704
+        },
+        "pause64": {
+          "f76_ch": 6.2903,
+          "df76": 0.1089,
+          "post_ch": 6.2097,
+          "dall": 0.0919
+        },
+        "eviction": {
+          "sink_matched_flagship": {
+            "kv_ret": 0.2431,
+            "ov": 4.1594,
+            "ch": 6.0139,
+            "st": 3.7651,
+            "mid_re": 5.355
+          }
+        }
+      },
+      "naive_helical_mean_rot": {
+        "train_s": 349.3,
+        "id24_5fps": {
+          "ov": 5.1532,
+          "ch": 6.5456,
+          "st": 4.1255
+        },
+        "fps3x_72f_15fps": {
+          "ov": 5.0552,
+          "ch": 6.5164,
+          "st": 4.5379
+        },
+        "fps6x_144f_30fps": {
+          "ov": 5.0687,
+          "ch": 6.5613,
+          "st": 4.7698,
+          "mid_re": 5.4712
+        },
+        "long10x_240f_30fps": {
+          "ov": 5.1605,
+          "ch": 6.6199,
+          "st": 4.8885,
+          "mid_re": 5.6987
+        },
+        "pause64": {
+          "f76_ch": 6.8076,
+          "df76": 0.1487,
+          "post_ch": 6.7217,
+          "dall": 0.1292
+        },
+        "eviction": {
+          "fps6x_144f": {
+            "w_protect": 4,
+            "kv_ret": 0.2419,
+            "ov": 5.1002,
+            "ch": 6.6612,
+            "st": 4.7683,
+            "mid_re": 5.6811
+          }
+        }
+      },
+      "jacobian_helical_2tier_w4": {
+        "train_s": 436.7,
+        "id24_5fps": {
+          "ov": 5.7294,
+          "ch": 6.9782,
+          "st": 4.8078
+        },
+        "fps3x_72f_15fps": {
+          "ov": 5.7061,
+          "ch": 7.0002,
+          "st": 5.248
+        },
+        "fps6x_144f_30fps": {
+          "ov": 5.7521,
+          "ch": 7.0961,
+          "st": 5.483,
+          "mid_re": 6.0266
+        },
+        "long10x_240f_30fps": {
+          "ov": 5.7643,
+          "ch": 7.1188,
+          "st": 5.5118,
+          "mid_re": 6.2402
+        },
+        "pause64": {
+          "f76_ch": 7.1932,
+          "df76": 0.1049,
+          "post_ch": 7.0182,
+          "dall": 0.012
+        },
+        "eviction": {
+          "fps6x_144f": {
+            "w_protect": 0,
+            "kv_ret": 0.2065,
+            "ov": 5.8485,
+            "ch": 7.1967,
+            "st": 5.5619,
+            "mid_re": 6.2093
+          }
+        }
+      }
+    }
+  },
+  "total_est_cost_usd": 1.8877
+}

@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+audit_data/
+*.mp4
+*.avi
+*.wav
+*.tar
+*.zip
+# Exclude large local model checkpoints if downloaded; keep compact eval token tensors under results/
+checkpoints/
+*.ckpt

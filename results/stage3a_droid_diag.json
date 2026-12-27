@@ -1,0 +1,60 @@
+{
+  "elapsed_s": 393.3,
+  "est_cost_usd": 0.4698,
+  "vq_psnr_info": {
+    "psnr_m11_db": 19.26,
+    "psnr_01_db": 19.15,
+    "selected_range": "[-1,1]"
+  },
+  "total_frames": 836171,
+  "total_raw_tokens": 53514944,
+  "n_episodes_total": 2832,
+  "n_train_episodes": 2400,
+  "n_train_episodes_ge72f": 2350,
+  "n_val_episodes": 432,
+  "n_val_episodes_ge160f": 326,
+  "unique_codes_used": 8126,
+  "static_patch_rate_15fps": 0.7737,
+  "static_patch_rate_5fps": 0.6329,
+  "flicker_aba_15fps": 0.0279,
+  "eval_long_eps_checked": 128,
+  "changed_tokens_144f": 219459,
+  "reexpose_24_tokens": 55607,
+  "mid_reexpose_24_tokens": 54696,
+  "snr_by_pool_mode": {
+    "rms": {
+      "g_frame_real_mean": 0.4643,
+      "g_frame_static_tail": 0.0,
+      "g_frame_pause_hold": 0.0,
+      "g_frame_pause_resume": 0.4047,
+      "pause_snr_resume_over_hold": 40469.9,
+      "g_patch_real_evictable_frac_tau005": 0.6989,
+      "g_patch_static_evictable_frac_tau005": 1.0
+    },
+    "lse": {
+      "g_frame_real_mean": 0.9165,
+      "g_frame_static_tail": 0.0,
+      "g_frame_pause_hold": 0.0,
+      "g_frame_pause_resume": 0.9119,
+      "pause_snr_resume_over_hold": 91191.5,
+      "g_patch_real_evictable_frac_tau005": 0.6989,
+      "g_patch_static_evictable_frac_tau005": 1.0
+    },
+    "multiscale_bg": {
+      "g_frame_real_mean": 0.9185,
+      "g_frame_static_tail": 0.0,
+      "g_frame_pause_hold": 0.0,
+      "g_frame_pause_resume": 0.9142,
+      "pause_snr_resume_over_hold": 91415.2,
+      "g_patch_real_evictable_frac_tau005": 0.6989,
+      "g_patch_static_evictable_frac_tau005": 1.0
+    }
+  },
+  "gates": {
+    "D1_volume_pass": true,
+    "D2_static_15fps_ge_55pct": true,
+    "D3_flicker_aba_le_15pct": true,
+    "D4_reexpose_signal_pass": true,
+    "ALL_PASS": true
+  }
+}
