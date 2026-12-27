@@ -651,3 +651,80 @@ def test_stage7a_compacted_kv_exact_parity_and_vram_savings() -> None:
     )
     assert lg_bf is not None and torch.isfinite(lg_bf).all()
 
+
+def test_stage8_action_cond_zero_leak_and_compacted_kv_parity() -> None:
+    """Adversarial Phase-2 guardrails for causal `-1`-shifted `action_cond`:
+    (1) Exact `0.000000` leak of `action_cond[:, f:]` into ALL logits predicting frames `< f` (positions `0..f*P-2`)
+        AND into clocks `C_0..C_{f-1}`, while genuinely conditioning frame `f` patch 0 (position `f*P-1`)!
+    (2) Exact `< 1e-4` logit parity & `100%` token match of `generate_frames_compacted(..., action_cond)` vs
+        naive dense token-by-token `forward(..., action_cond)` across both baseline and Jacobian+eviction!"""
+    torch.manual_seed(808)
+    ghw = (4, 4)
+    P = 16
+    F_len = 6
+    x = torch.randint(0, 128, (2, F_len * P))
+    a1 = torch.randn(2, F_len, 16)
+    a2 = a1.clone()
+    a2[:, 3:, :] += 2.5  # perturb actions starting at frame 3!
+
+    for arm in ("standard_mrope_2tier_w4", "jacobian_helical_2tier_w4"):
+        torch.manual_seed(99)
+        m = VideoWorldModel(
+            arm=arm, vocab_size=128, n_layers=2, d_model=128, n_heads=8, n_kv_heads=4,
+            d_head=64, d_ff=256, grid_hw=ghw, action_dim=16,
+        ).eval()
+        # Non-zero final layer so action signal is strongly active!
+        with torch.no_grad():
+            assert m.act_proj is not None
+            torch.nn.init.normal_(m.act_proj[-1].weight, std=0.2)
+            if hasattr(m.blocks[0].attn, "gamma_logit"):
+                for blk in m.blocks:
+                    blk.attn.gamma_logit.fill_(-4.0)
+
+        with torch.no_grad():
+            lg1, d1 = m(x, n_frames=F_len, grid_hw=ghw, return_diagnostics=True, action_cond=a1)
+            lg2, d2 = m(x, n_frames=F_len, grid_hw=ghw, return_diagnostics=True, action_cond=a2)
+
+        # Positions 0 .. 3*P - 2 predict frames 0, 1, 2 -> MUST have EXACT 0.000000 leak!
+        cut_pred_f3 = 3 * P - 1
+        leak = float((lg1[:, :cut_pred_f3] - lg2[:, :cut_pred_f3]).abs().max().item())
+        assert leak == 0.0, f"{arm}: action_cond[3:] leaked into earlier frames: {leak}"
+        # Position 3*P - 1 predicts frame 3 patch 0 -> MUST respond strongly to a2[:, 3]!
+        signal = float((lg1[:, cut_pred_f3] - lg2[:, cut_pred_f3]).abs().max().item())
+        assert signal > 1e-2, f"{arm}: action_cond[:, 3] had no effect on frame 3 patch 0: {signal}"
+        # Clocks C_0..C_2 MUST be strictly unaffected!
+        if d1 is not None and "clock_kv" in d1[0]:
+            clk_leak = float((d1[0]["clock_kv"][:, :, : 3 * P] - d2[0]["clock_kv"][:, :, : 3 * P]).abs().max().item())
+            assert clk_leak == 0.0, f"{arm}: action_cond[3:] leaked into clocks C_0..C_2: {clk_leak}"
+
+        # Parity of generate_frames_compacted(..., action_cond) vs dense token-by-token forward!
+        pf, gf = 4, 2
+        ev = 0.30 if arm.startswith("jacobian_") else None
+        sw = (2, 2) if arm.startswith("standard_") else None
+        gen_c, lg_c = m.generate_frames_compacted(
+            x[:, : pf * P], prompt_frames=pf, gen_frames=gf, grid_hw=ghw,
+            sink_window_frames=sw, evict_gate_threshold=ev, evict_protect_recent_frames=0,
+            prefill_chunk_frames=2, return_logits=True, action_cond=a1,
+        )
+        assert lg_c is not None
+        buf = torch.zeros((2, (pf + gf) * P), dtype=torch.long)
+        buf[:, : pf * P] = x[:, : pf * P]
+        ref_lgs = []
+        with torch.no_grad():
+            for f in range(pf, pf + gf):
+                for p in range(P):
+                    pos = f * P + p
+                    lg_f, _ = m(
+                        buf[:, : (f + 1) * P], n_frames=f + 1, grid_hw=ghw,
+                        sink_window_frames=sw, evict_gate_threshold=ev, evict_protect_recent_frames=0,
+                        action_cond=a1[:, : f + 1],
+                    )
+                    step_lg = lg_f[:, pos - 1, :]
+                    ref_lgs.append(step_lg)
+                    buf[:, pos] = step_lg.argmax(dim=-1)
+        gen_ref = buf[:, pf * P :].view(2, gf, P)
+        max_diff = float((lg_c - torch.stack(ref_lgs, dim=1)).abs().max().item())
+        assert max_diff < 1e-4, f"{arm} action_cond compacted vs dense diff={max_diff:.6f}"
+        assert torch.equal(gen_c, gen_ref), f"{arm} action_cond compacted token mismatch!"
+
+

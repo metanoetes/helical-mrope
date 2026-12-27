@@ -32,6 +32,7 @@ VIDEO_WM_ARMS: Tuple[str, ...] = (
     "naive_helical_mrope",
     "jacobian_helical_mrope",
     "standard_mrope_w2ruler",
+    "videorope_lowfreq_w2ruler",
     "hope_hybrid_t_w2ruler",
     "naive_helical_v2",
     "jacobian_helical_v2",
@@ -353,6 +354,7 @@ class VideoWMBlock(nn.Module):
         rope_base: float = 10_000.0,
         slot_pool_mode: str = "rms",
         ruler_window_frames: int = 2,
+        action_dim: int = 0,
     ) -> None:
         super().__init__()
         self.arm = arm
@@ -362,6 +364,7 @@ class VideoWMBlock(nn.Module):
             "videorope_lowfreq",
             "hope_hybrid_t",
             "standard_mrope_w2ruler",
+            "videorope_lowfreq_w2ruler",
             "hope_hybrid_t_w2ruler",
             "standard_mrope_2tier_w4",
         ):
@@ -474,6 +477,7 @@ class VideoWorldModel(nn.Module):
         "naive_helical_mrope": 1568,
         "jacobian_helical_mrope": 1568,
         "standard_mrope_w2ruler": 1600,
+        "videorope_lowfreq_w2ruler": 1600,
         "hope_hybrid_t_w2ruler": 1600,
         "naive_helical_v2": 1568,
         "jacobian_helical_v2": 1568,
@@ -490,6 +494,7 @@ class VideoWorldModel(nn.Module):
         "naive_helical_mrope": 2016,
         "jacobian_helical_mrope": 2016,
         "standard_mrope_w2ruler": 2048,
+        "videorope_lowfreq_w2ruler": 2048,
         "hope_hybrid_t_w2ruler": 2048,
         "naive_helical_v2": 2016,
         "jacobian_helical_v2": 2016,
@@ -506,6 +511,7 @@ class VideoWorldModel(nn.Module):
         "naive_helical_mrope": 2784,
         "jacobian_helical_mrope": 2784,
         "standard_mrope_w2ruler": 2816,
+        "videorope_lowfreq_w2ruler": 2816,
         "hope_hybrid_t_w2ruler": 2816,
         "naive_helical_v2": 2784,
         "jacobian_helical_v2": 2784,
@@ -529,6 +535,7 @@ class VideoWorldModel(nn.Module):
         rope_base: float = 10_000.0,
         slot_pool_mode: str = "rms",
         ruler_window_frames: int = 2,
+        action_dim: int = 0,
     ) -> None:
         super().__init__()
         if arm not in VIDEO_WM_ARMS:
@@ -549,9 +556,21 @@ class VideoWorldModel(nn.Module):
         self.grid_hw = grid_hw
         self.rope_base = rope_base
         self.slot_pool_mode = slot_pool_mode
+        self.action_dim = int(action_dim)
 
         self.tok_emb = nn.Embedding(vocab_size, d_model)
         nn.init.normal_(self.tok_emb.weight, mean=0.0, std=0.02)
+
+        if self.action_dim > 0:
+            self.act_proj: Optional[nn.Sequential] = nn.Sequential(
+                nn.Linear(self.action_dim, 128),
+                nn.SiLU(),
+                nn.Linear(128, d_model),
+            )
+            nn.init.zeros_(self.act_proj[-1].weight)
+            nn.init.zeros_(self.act_proj[-1].bias)
+        else:
+            self.act_proj = None
 
         self.blocks = nn.ModuleList(
             [
@@ -612,6 +631,38 @@ class VideoWorldModel(nn.Module):
                     scale=scale, orig_frames=orig_frames, alpha=alpha, beta=beta, apply_mscale=apply_mscale
                 )
 
+    def _build_shifted_action_tok_emb(
+        self,
+        action_cond: torch.Tensor,
+        f_start: int,
+        f_end: int,
+        P: int,
+        dtype: torch.dtype,
+    ) -> torch.Tensor:
+        """Strictly causal `-1`-token shifted action embedding for chunk `[f_start, f_end)`.
+
+        Token at global index `t` predicts token `t + 1` in frame `(t + 1) // P`, so position `t`
+        receives `act_proj(action_cond[:, (t + 1) // P])` (zero when `(t + 1) // P >= action_cond.shape[1]`).
+        Guarantees exact `0.000000` leak of `action_cond[:, f]` into ALL logits predicting frames `< f`!
+        """
+        assert self.act_proj is not None, "action_cond passed to model initialized with action_dim=0"
+        B, F_act, _ = action_cond.shape
+        device = action_cond.device
+        t_start = f_start * P
+        t_end = f_end * P
+        pred_f = (torch.arange(t_start, t_end, device=device) + 1) // P  # (T_c,)
+        in_bounds = pred_f < F_act
+        pred_f_clamped = pred_f.clamp(max=F_act - 1)
+        # Project only the unique frame indices needed for this chunk
+        f_lo = int(pred_f_clamped[0].item())
+        f_hi = int(pred_f_clamped[-1].item()) + 1
+        a_emb = self.act_proj(action_cond[:, f_lo:f_hi, :].to(dtype=dtype))  # (B, f_hi - f_lo, D)
+        rel_idx = pred_f_clamped - f_lo
+        tok_a = a_emb.index_select(1, rel_idx)  # (B, T_c, D)
+        if not bool(in_bounds.all()):
+            tok_a = tok_a * in_bounds.view(1, -1, 1).to(dtype=dtype)
+        return tok_a
+
     def forward(
         self,
         idx: torch.Tensor,
@@ -622,9 +673,22 @@ class VideoWorldModel(nn.Module):
         sink_window_frames: Optional[Tuple[int, int]] = None,
         evict_gate_threshold: Optional[float] = None,
         evict_protect_recent_frames: int = 0,
+        action_cond: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, Optional[List[Dict[str, torch.Tensor]]]]:
         ghw = grid_hw or self.grid_hw
+        P = ghw[0] * ghw[1]
         x = self.tok_emb(idx)
+        if action_cond is not None:
+            assert self.act_proj is not None, "Model must be created with action_dim > 0 to use action_cond"
+            # Causal -1-token shift: position t predicts (t+1)//P! (Inductor-friendly zero-.item() path)
+            a_emb = self.act_proj(action_cond[:, :n_frames, :].to(dtype=x.dtype))  # (B, n_frames, D)
+            a_rep = a_emb.repeat_interleave(P, dim=1)  # (B, T, D)
+            if action_cond.shape[1] > n_frames:
+                a_next = self.act_proj(action_cond[:, n_frames : n_frames + 1, :].to(dtype=x.dtype))
+            else:
+                a_next = torch.zeros_like(a_emb[:, :1, :])
+            a_shifted = torch.cat([a_rep[:, 1:, :], a_next], dim=1)
+            x = x + a_shifted
         diags: Optional[List[Dict[str, torch.Tensor]]] = [] if return_diagnostics else None
         for blk in self.blocks:
             x, d = blk(
@@ -1284,6 +1348,7 @@ class VideoWorldModel(nn.Module):
         evict_protect_recent_frames: int = 0,
         prefill_chunk_frames: int = 32,
         gen_frames_hint: int = 8,
+        action_cond: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, Dict[str, Any]]:
         """Chunked streaming prefill producing true physically compacted KV buffers (`O(1)` rulers,
         in-place compacted Helical/Jacobian memory groups, and `O(S+R)` `Sink+W` baseline buffers).
@@ -1414,6 +1479,12 @@ class VideoWorldModel(nn.Module):
                     }
                 )
 
+        # Precompute frame action embeddings once for all prompt + rollout frames if action-conditioned
+        act_emb_full: Optional[torch.Tensor] = None
+        if action_cond is not None:
+            assert self.act_proj is not None, "Model must be created with action_dim > 0 to use action_cond"
+            act_emb_full = self.act_proj(action_cond.to(device=device, dtype=kv_dtype))  # (B, F_act, D)
+
         # Stream prompt through all layers in chunks of `chunk_f` frames
         last_x_tok: Optional[torch.Tensor] = None
         for f_start in range(0, pf, chunk_f):
@@ -1421,6 +1492,8 @@ class VideoWorldModel(nn.Module):
             c_f = f_end - f_start
             T_c = c_f * P
             x = self.tok_emb(prompt_tokens[:, f_start * P : f_end * P])
+            if action_cond is not None:
+                x = x + self._build_shifted_action_tok_emb(action_cond.to(device=device), f_start, f_end, P, x.dtype)
             h_pos = r_grid.repeat(c_f)
             w_pos = c_grid.repeat(c_f)
             t_pos = torch.arange(f_start, f_end, device=device, dtype=torch.float32).repeat_interleave(P)
@@ -1701,6 +1774,7 @@ class VideoWorldModel(nn.Module):
             "c_grid": c_grid,
             "evict_gate_threshold": evict_gate_threshold,
             "evict_protect_recent_frames": w_prot,
+            "act_emb_full": act_emb_full,
             "layers": layers_state,
         }
         return last_logits, cache
@@ -1735,6 +1809,11 @@ class VideoWorldModel(nn.Module):
         pos_t = torch.tensor([pos], device=device, dtype=torch.long)
 
         xt = self.tok_emb(tok).unsqueeze(1)  # (B, 1, D)
+        act_emb_full: Optional[torch.Tensor] = cache.get("act_emb_full")
+        if act_emb_full is not None:
+            pred_f = (pos + 1) // P
+            if pred_f < int(act_emb_full.shape[1]):
+                xt = xt + act_emb_full[:, pred_f : pred_f + 1, :]
         layers_state: List[Dict[str, Any]] = cache["layers"]
 
         for li, blk in enumerate(self.blocks):
@@ -1998,6 +2077,7 @@ class VideoWorldModel(nn.Module):
         top_p: float = 1.0,
         generator: Optional[torch.Generator] = None,
         episode_seeds: Optional[List[int]] = None,
+        action_cond: Optional[torch.Tensor] = None,
     ) -> Tuple[Any, ...]:
         """Production physically compacted sparse-KV autoregressive frame generator.
 
@@ -2021,6 +2101,7 @@ class VideoWorldModel(nn.Module):
             evict_protect_recent_frames=evict_protect_recent_frames,
             prefill_chunk_frames=prefill_chunk_frames,
             gen_frames_hint=gf,
+            action_cond=action_cond,
         )
 
         ep_gens: Optional[List[torch.Generator]] = None
