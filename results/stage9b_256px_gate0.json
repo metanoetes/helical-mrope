@@ -1,0 +1,53 @@
+{
+  "total_frames": 1290432,
+  "tokens_per_frame": 256,
+  "n_episodes": 4408,
+  "n_train_eps": 3738,
+  "n_val_eps": 670,
+  "n_val_eps_160plus": 496,
+  "vq_psnr_256px_db": 24.14,
+  "selected_range": "[-1,1]",
+  "mean_r_dq_pixel_l1": 0.2988,
+  "min_r_dq_pixel_l1": 0.274,
+  "norm_stats": {
+    "state_mean": [
+      0.01108,
+      0.2376,
+      -0.01218,
+      -2.02516,
+      -0.03028,
+      2.31845,
+      0.07989,
+      0.36567
+    ],
+    "state_std": [
+      0.33979,
+      0.51797,
+      0.3057,
+      0.51556,
+      0.56112,
+      0.46519,
+      0.76897,
+      0.40063
+    ],
+    "dq3_std": [
+      0.02885,
+      0.04553,
+      0.02848,
+      0.0401,
+      0.04207,
+      0.04614,
+      0.04771,
+      0.06675
+    ]
+  },
+  "checks": {
+    "vq_psnr_ge_23": true,
+    "mean_r_gt_025": true,
+    "frames_ge_1m": true,
+    "val160_ge_256": true
+  },
+  "GATE_9B0_PASS": true,
+  "elapsed_s": 2086.3,
+  "est_cost_usd": 2.492
+}
