@@ -1,0 +1,38 @@
+{
+  "source": "quchenyuan/UCF101-ZIP (Split 1, 25fps)",
+  "fps_nominal": 25.0,
+  "n_train_clips": 2400,
+  "n_val_clips": 600,
+  "total_frames": 659498,
+  "vq_psnr_db": 21.508,
+  "frame_change_rate": 0.4268,
+  "aba_flicker_rate": 0.0334,
+  "val48_strict_mid_reexp_24plus": 31676,
+  "val48_non_reexp_ch": 155821,
+  "checks": {
+    "vq_psnr_ge_19_5": true,
+    "flicker_le_12pct": true,
+    "train_clips_ge_1500": true,
+    "val_clips_ge_100": true,
+    "mid_reexp_ge_1000": true
+  },
+  "PASS": true,
+  "openvid_probe": {
+    "tried_shards": 2,
+    "n_total": 0,
+    "n_30fps_165f": 0,
+    "n_24fps_165f": 0,
+    "train_shard0": {
+      "tot": 300,
+      "b30": 66,
+      "b24": 22
+    },
+    "val_shard0": {
+      "tot": 245,
+      "b30": 55,
+      "b24": 29
+    }
+  },
+  "elapsed_s": 1035.8,
+  "est_cost_usd": 1.237
+}
