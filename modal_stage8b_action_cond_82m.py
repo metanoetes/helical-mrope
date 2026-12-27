@@ -260,15 +260,21 @@ def train_one_act_82m(
     is_jac = arm.startswith("jacobian_")
     ckpt_path = ckpt_dir / f"{arm}_82m_act_s{steps}_seed{seed}.pt"
 
+    reused_ok = False
     if ckpt_path.exists():
         st_ck = torch.load(ckpt_path, map_location=device, weights_only=False)
-        model.load_state_dict(st_ck["model"])
-        if is_jac:
-            model.set_jacobian_eps(1e-4)
-        train_s = float(st_ck.get("train_s", 0.0))
-        best_step = int(st_ck.get("best_step", steps))
-        print(f"[Stage 8B] Reused cached {ckpt_path.name} (best@{best_step})", flush=True)
-    else:
+        bv_ck = float(st_ck.get("best_val", float("nan")))
+        if math.isfinite(bv_ck) and bv_ck < 100.0 and all(bool(torch.isfinite(v).all().item()) for v in st_ck["model"].values()):
+            model.load_state_dict(st_ck["model"])
+            if is_jac:
+                model.set_jacobian_eps(1e-4)
+            train_s = float(st_ck.get("train_s", 0.0))
+            best_step = int(st_ck.get("best_step", steps))
+            reused_ok = True
+            print(f"[Stage 8B] Reused verified cached {ckpt_path.name} (best={bv_ck:.4f}@{best_step})", flush=True)
+        else:
+            print(f"[Stage 8B] Ignoring corrupt/NaN cached {ckpt_path.name} (best_val={bv_ck}); retraining cleanly!", flush=True)
+    if not reused_ok:
         print(
             f"[Stage 8B] Training 82M action-cond {arm} seed={seed} "
             f"({n_params/1e6:.2f}M, d_ff={model.blocks[0].mlp.w_down.weight.shape[1]}, train_eps={len(train_eps):,})...",
@@ -317,6 +323,7 @@ def train_one_act_82m(
         warmup_st = max(50, steps // 10)
         eps_ann_st = max(50, steps // 5)  # canonical 20% = 500 steps
         best_val, best_step, best_sd = 1e9, 0, None
+        n_skipped_nan = 0
         t_tr0 = time.time()
         for step in range(1, steps + 1):
             if step <= warmup_st:
@@ -337,8 +344,12 @@ def train_one_act_82m(
                     lg, _ = run_m(xb, n_frames=24, grid_hw=(8, 8), action_cond=ab)
                     loss = F.cross_entropy(lg[:, :-1].float().reshape(-1, 8192), xb[:, 1:].reshape(-1)) / float(grad_accum)
                 loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            opt.step()
+            grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            if torch.isfinite(grad_norm):
+                opt.step()
+            else:
+                n_skipped_nan += 1
+                opt.zero_grad(set_to_none=True)
 
             if step % 125 == 0 or step == steps:
                 ce_v, _, _ = _compute_ce(model, clips_id24, act_id24, 24, eval_bs=16)
@@ -363,11 +374,20 @@ def train_one_act_82m(
         if is_jac:
             model.set_jacobian_eps(1e-4)
         torch.save(
-            {"model": model.state_dict(), "best_val": best_val, "best_step": best_step, "train_s": train_s, "n_params": n_params, "action_dim": 16},
+            {"model": model.state_dict(), "best_val": best_val, "best_step": best_step, "train_s": train_s, "n_params": n_params, "action_dim": 16, "n_skipped_nan": n_skipped_nan},
             ckpt_path,
         )
+        print(f"  [8Bv2 {arm:24s} s{seed}] saved ckpt (best={best_val:.4f}@{best_step}, skipped_nan_steps={n_skipped_nan})", flush=True)
         vol.commit()
         del run_m, opt
+
+    # Check cached eval result on /vol too so transient disconnects never lose completed evals!
+    rec_cache_p = ckpt_dir / f"{arm}_82m_act_s{steps}_seed{seed}_eval.json"
+    if reused_ok and rec_cache_p.exists():
+        cached_rec = json.loads(rec_cache_p.read_text())
+        if math.isfinite(float(cached_rec.get("id24_f1_24", {}).get("ov", float("nan")))):
+            print(f"[Stage 8B] Reused cached eval JSON {rec_cache_p.name} (0s GPU)", flush=True)
+            return cached_rec
 
     # Full canonical Table-2 Evals A-E + action controllability delta
     ce_id, _, _ = _compute_ce(model, clips_id24, act_id24, 24, eval_bs=16)
@@ -473,6 +493,8 @@ def train_one_act_82m(
         f"P64 f76_ch={rec['pause64_f76_ch']:.4f} dall={rec['pause64_dall_post_ch']:+.4f} | ${rec['est_cost_usd']:.3f}",
         flush=True,
     )
+    rec_cache_p.write_text(json.dumps(rec, indent=2))
+    vol.commit()
     return rec
 
 
@@ -777,6 +799,8 @@ def eval_stage8b_rollouts_and_oral_fig1(steps: int = 3000) -> Dict[str, Any]:
         dcos_ep = (pred_dino * gt_128_dino).sum(dim=-1).mean(dim=1)
         pmot = pred_dino[:, 1:] - pred_dino[:, :-1]
         dmot_ep = (pmot - gt_128_mot).pow(2).sum(dim=-1).sqrt().mean(dim=1)
+        pred_mot_norm = pmot.pow(2).sum(dim=-1).sqrt().mean().item()
+        gt_mot_norm = gt_128_mot.pow(2).sum(dim=-1).sqrt().mean().item()
         app_mmd2 = _unbiased_rbf_mmd2(pred_dino.mean(dim=1), ref_128_app)
         st_mmd2 = _unbiased_rbf_mmd2(_clip_spatiotemporal_emb(pred_dino), ref_128_st)
         return {
@@ -786,6 +810,7 @@ def eval_stage8b_rollouts_and_oral_fig1(steps: int = 3000) -> Dict[str, Any]:
             "lpips": round(float(lpips_ep.mean().item()), 4),
             "dinov2_cos": round(float(dcos_ep.mean().item()), 4),
             "dinov2_motion_l2": round(float(dmot_ep.mean().item()), 4),
+            "pred_motion_norm_ratio_vs_gt": round(float(pred_mot_norm / max(gt_mot_norm, 1e-8)), 4),
             "dinov2_app_mmd2_n128_x1e3": round(app_mmd2 * 1000.0, 4),
             "dinov2_spatiotemporal_mmd2_n128_x1e3": round(st_mmd2 * 1000.0, 4),
         }
@@ -979,7 +1004,7 @@ def eval_stage8b_rollouts_and_oral_fig1(steps: int = 3000) -> Dict[str, Any]:
     elapsed_s = time.time() - t0
     est_cost = elapsed_s / 3600.0 * H100_RATE_PER_HR
     print(f"\n[Stage 8B Eval DONE] elapsed={elapsed_s:.1f}s (~${est_cost:.3f})", flush=True)
-    return {
+    out_eval = {
         "reexp_n32_oral_fig1": reexp_res,
         "pause64_n32_rollouts": p64_res,
         "unbiased_n128_k1_realism": n128_res,
@@ -987,6 +1012,9 @@ def eval_stage8b_rollouts_and_oral_fig1(steps: int = 3000) -> Dict[str, Any]:
         "elapsed_s": round(elapsed_s, 1),
         "est_cost_usd": round(est_cost, 3),
     }
+    torch.save(out_eval, ckpt_dir / f"stage8b_v2_eval_s{steps}.pt")
+    vol.commit()
+    return out_eval
 
 
 @app.local_entrypoint()
