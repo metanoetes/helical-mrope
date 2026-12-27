@@ -998,7 +998,7 @@ def eval_stage9b_256px_oral_fig1_and_vram(steps: int = 2000, temperature: float 
         if label in ("standard_mrope_w2ruler", "standard_mrope_2tier_w4", "standard_mrope_2tier_w4_sink2_w14", "jacobian_helical_2tier_w4", "jacobian_2tier_evict_tau005"):
             vis_96[label] = rgb96[:4]
 
-        gp64, stp64 = _rollout(cur_m, p64_tok, p64_act, 72, 16, sw=sw, ev=ev, temp=temperature, base_seed=9100, chunk_bs=8)
+        gp64, stp64 = _rollout(cur_m, p64_tok, p64_act, 72, 16, sw=sw, ev=ev, temp=0.85, base_seed=9100, chunk_bs=8)
         scp64, rgbp64 = _score(gp64, p64_tok[:, 71 * P : 72 * P], gt_p64_rgb, gt_p64_prev, gt_p64_r2p1d)
         scp64["kv_retention_frac"] = round(float(stp64["kv_retention_frac"]), 4)
         res_p64["arms"][label] = scp64
