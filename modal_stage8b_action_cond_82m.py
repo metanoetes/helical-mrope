@@ -81,7 +81,7 @@ def _build_action_cond_from_states(
     """Build strictly causal FPS-invariant `(B, F, 16)` action conditioning `[norm(q_{f-1}), norm(q_f - q_{f-1})]`."""
     import torch
 
-    s = states_seq.float()  # (B, F, 8)
+    s = torch.nan_to_num(states_seq.float(), nan=0.0, posinf=0.0, neginf=0.0)  # (B, F, 8)
     q_prev = torch.cat([s[:, :1, :], s[:, :-1, :]], dim=1)
     dq = torch.cat([torch.zeros_like(s[:, :1, :]), s[:, 1:, :] - s[:, :-1, :]], dim=1)
     q_norm = ((q_prev - state_mean) / state_std).clamp(-10.0, 10.0)
@@ -124,7 +124,7 @@ def _unbiased_rbf_mmd2(x: "Any", y: "Any", sigmas: Tuple[float, ...] = (0.5, 1.0
 def train_one_act_82m(
     arm: str,
     seed: int,
-    steps: int = 2500,
+    steps: int = 3000,
     batch_size: int = 32,
     micro_bs: int = 8,
     lr_max: float = 4e-4,
@@ -151,7 +151,7 @@ def train_one_act_82m(
     vol.reload()
 
     data_dir = Path("/vol/droid_vq8x8_4m_act_v1")
-    ckpt_dir = Path("/vol/droid_wm_82m_act_v1")
+    ckpt_dir = Path("/vol/droid_wm_82m_act_v2")
     ckpt_dir.mkdir(parents=True, exist_ok=True)
 
     index = json.loads((data_dir / "index.json").read_text())
@@ -347,9 +347,13 @@ def train_one_act_82m(
                     best_val = v_ov
                     best_step = step
                     best_sd = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
-                if step % 500 == 0 or step == steps:
+                if step in (250, 500) or step % 500 == 0 or step == steps:
+                    with torch.no_grad():
+                        ae_r = float(model.act_proj(act_id24[:4].to(device)).float().pow(2).mean().sqrt().item())
+                        te_r = float(model.tok_emb(clips_id24[:4].to(device)).float().pow(2).mean().sqrt().item())
                     print(
-                        f"  [8B {arm:24s} s{seed}] step {step:4d}/{steps} | val={v_ov:.4f} (best={best_val:.4f}@{best_step}) | {time.time()-t_tr0:.1f}s",
+                        f"  [8Bv2 {arm:24s} s{seed}] step {step:4d}/{steps} | val={v_ov:.4f} (best={best_val:.4f}@{best_step}) "
+                        f"| act/tok={ae_r:.4f}/{te_r:.4f} | {time.time()-t_tr0:.1f}s",
                         flush=True,
                     )
 
@@ -479,7 +483,7 @@ def train_one_act_82m(
     scaledown_window=2,
     volumes={"/vol": vol},
 )
-def eval_stage8b_rollouts_and_oral_fig1(steps: int = 2500) -> Dict[str, Any]:
+def eval_stage8b_rollouts_and_oral_fig1(steps: int = 3000) -> Dict[str, Any]:
     """Part 2: Oral Figure 1 (`Mid-ReExp 24+` closed-loop rollouts), Zero-Action `Pause64` rollouts,
     and True Unbiased `n=128, K=1` DISTINCT-episode Spatiotemporal DINOv2 RBF-MMD^2!
     """
@@ -514,7 +518,7 @@ def eval_stage8b_rollouts_and_oral_fig1(steps: int = 2500) -> Dict[str, Any]:
     vol.reload()
 
     data_dir = Path("/vol/droid_vq8x8_4m_act_v1")
-    ckpt_dir = Path("/vol/droid_wm_82m_act_v1")
+    ckpt_dir = Path("/vol/droid_wm_82m_act_v2")
     index = json.loads((data_dir / "index.json").read_text())
     all_tokens = torch.load(data_dir / "tokens_i16.pt", map_location="cpu", weights_only=True)
     all_states = torch.load(data_dir / "states_f16.pt", map_location="cpu", weights_only=True)
@@ -1010,7 +1014,7 @@ def main(eval_only: bool = False) -> None:
 
     eval_res = eval_stage8b_rollouts_and_oral_fig1.remote()
     strips = eval_res.pop("png_strips", {})
-    vis_dir = Path("results/rollout_visuals_stage8b_act")
+    vis_dir = Path("results/rollout_visuals_stage8b_v2_act")
     vis_dir.mkdir(parents=True, exist_ok=True)
     for fname, data in strips.items():
         (vis_dir / fname).write_bytes(data)
@@ -1022,7 +1026,7 @@ def main(eval_only: bool = False) -> None:
         "rollout_and_realism_eval": eval_res,
         "total_est_cost_usd": tot_cost,
     }
-    out_p = Path("results/stage8b_action_cond_82m.json")
+    out_p = Path("results/stage8b_v2_action_cond_82m.json")
     out_p.parent.mkdir(parents=True, exist_ok=True)
     out_p.write_text(json.dumps(out, indent=2))
     print(f"Saved {out_p} + {len(strips)} PNGs in {vis_dir} | total_cost=${tot_cost}")

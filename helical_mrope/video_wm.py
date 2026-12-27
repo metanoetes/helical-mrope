@@ -562,13 +562,19 @@ class VideoWorldModel(nn.Module):
         nn.init.normal_(self.tok_emb.weight, mean=0.0, std=0.02)
 
         if self.action_dim > 0:
+            act_fc1 = nn.Linear(self.action_dim, 128)
+            act_fc2 = nn.Linear(128, d_model)
+            nn.init.normal_(act_fc2.weight, mean=0.0, std=0.02)
+            nn.init.zeros_(act_fc2.bias)
+            act_norm = RMSNorm(d_model)
+            # Zero-init RMSNorm scale prevents AdamW step-1 norm explosion from drowning tok_emb (RMS=0.02)!
+            nn.init.zeros_(act_norm.weight)
             self.act_proj: Optional[nn.Sequential] = nn.Sequential(
-                nn.Linear(self.action_dim, 128),
+                act_fc1,
                 nn.SiLU(),
-                nn.Linear(128, d_model),
+                act_fc2,
+                act_norm,
             )
-            nn.init.zeros_(self.act_proj[-1].weight)
-            nn.init.zeros_(self.act_proj[-1].bias)
         else:
             self.act_proj = None
 
