@@ -406,11 +406,11 @@ def tokenize_droid_256(max_mp4_files: int = 14, encode_bs: int = 256, force_reco
 def train_one_256px_82m(
     arm: str,
     seed: int = 42,
-    steps: int = 2000,
+    steps: int = 3600,
     batch_size: int = 16,
     micro_bs: int = 8,
-    lr_max: float = 4e-4,
-    lr_min: float = 4e-5,
+    lr_max: float = 6e-4,
+    lr_min: float = 6e-5,
 ) -> Dict[str, Any]:
     """Train ONE `82M` `256×256` (`16×16 = 256` tok/f) action-conditioned DROID arm (`16f = 4,096` tok train -> `96f = 24.6k` OOD)."""
     import sys
@@ -433,7 +433,7 @@ def train_one_256px_82m(
     vol.reload()
 
     data_dir = Path("/vol/droid_vq16x16_256px_v1")
-    ckpt_dir = Path("/vol/droid_wm_82m_256px_act_v1")
+    ckpt_dir = Path("/vol/droid_wm_82m_256px_act_v2")
     ckpt_dir.mkdir(parents=True, exist_ok=True)
     eval_cache = ckpt_dir / f"{arm}_82m_256px_s{steps}_seed{seed}_eval.json"
     if eval_cache.exists():
@@ -590,8 +590,8 @@ def train_one_256px_82m(
             return xb, ab
 
         grad_accum = batch_size // micro_bs
-        warmup_st = max(50, steps // 10)
-        eps_ann_st = max(50, steps // 5)  # canonical 20% = 400 steps
+        warmup_st = 200
+        eps_ann_st = 1000  # allows 256-patch 2D+T layout to break plateau before eps -> 1e-4!
         best_val, best_step, best_sd = 1e9, 0, None
         t_tr0 = time.time()
         for step in range(1, steps + 1):
@@ -620,15 +620,15 @@ def train_one_256px_82m(
                 n_skipped_nan += 1
                 opt.zero_grad(set_to_none=True)
 
-            if step % 200 == 0 or step == steps:
+            if step % 300 == 0 or step == steps:
                 ce_v, _, _ = _compute_ce(model, clips_id16, act_id16, 16, eval_bs=8)
                 v_ov = _sum_ce(ce_v, clips_id16, 1, 16)["ov"]
                 if (not is_jac or step >= eps_ann_st) and v_ov < best_val:
                     best_val = v_ov
                     best_step = step
                     best_sd = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
-                if step in (200, 400) or step % 400 == 0 or step == steps:
-                    print(f"  [9B 256px {arm:24s}] step {step:4d}/{steps} | val={v_ov:.4f} (best={best_val:.4f}@{best_step}) | nan={n_skipped_nan} | {time.time()-t_tr0:.1f}s", flush=True)
+                if step in (300, 600) or step % 600 == 0 or step == steps:
+                    print(f"  [9Bv2 256px {arm:24s}] step {step:4d}/{steps} | val={v_ov:.4f} (best={best_val:.4f}@{best_step}) | nan={n_skipped_nan} | {time.time()-t_tr0:.1f}s", flush=True)
 
         train_s = time.time() - t_tr0
         if best_sd is not None:
@@ -761,7 +761,7 @@ def train_one_256px_82m(
     scaledown_window=2,
     volumes={"/vol": vol},
 )
-def eval_stage9b_256px_oral_fig1_and_vram(steps: int = 2000, temperature: float = 0.50) -> Dict[str, Any]:
+def eval_stage9b_256px_oral_fig1_and_vram(steps: int = 3600, temperature: float = 0.50) -> Dict[str, Any]:
     """Crisp `256×256` Oral Figure 1 (`5fps` 3.2s `Pause64` + `96f` `long_80to96` 3D FVD) + Real `24.6k–36.9k` tok Physical KV Benchmark!"""
     import gc
     import sys
@@ -792,7 +792,7 @@ def eval_stage9b_256px_oral_fig1_and_vram(steps: int = 2000, temperature: float 
 
     P = 256
     data_dir = Path("/vol/droid_vq16x16_256px_v1")
-    ckpt_dir = Path("/vol/droid_wm_82m_256px_act_v1")
+    ckpt_dir = Path("/vol/droid_wm_82m_256px_act_v2")
     index = json.loads((data_dir / "index.json").read_text())
     all_tokens = torch.load(data_dir / "tokens_i16.pt", map_location="cpu", weights_only=True)
     all_states = torch.load(data_dir / "states_f16.pt", map_location="cpu", weights_only=True)
@@ -952,6 +952,7 @@ def eval_stage9b_256px_oral_fig1_and_vram(steps: int = 2000, temperature: float 
             "ssim11": round(float(ssim_ep.mean().item()), 4),
             "lpips": round(float(lp_ep.mean().item()), 4),
             "fvd_r2plus1d18": round(_frechet_distance(f1, rf1), 3),
+            "kvd_r2plus1d18_x1e3": round(_unbiased_rbf_mmd2(f1, rf1) * 1000.0, 4),
             "exact_freeze_cnt": int((same_f >= 0.999).sum().item()),
             "near_freeze_cnt": int((same_f >= 0.95).sum().item()),
         }
@@ -990,7 +991,7 @@ def eval_stage9b_256px_oral_fig1_and_vram(steps: int = 2000, temperature: float 
             cur_m = _load(ck_a)
             loaded_a = ck_a
         assert cur_m is not None
-        g96, st96 = _rollout(cur_m, l96_tok, l96_act, 80, 16, sw=sw, ev=ev, temp=temperature, base_seed=9000, chunk_bs=8)
+        g96, st96 = _rollout(cur_m, l96_tok, l96_act, 80, 16, sw=sw, ev=ev, temp=temperature, base_seed=9000, chunk_bs=32)
         sc96, rgb96 = _score(g96, l96_tok[:, 79 * P : 80 * P], gt96_rgb, gt96_prev, ref_r2p1d, ref_r3d, ref_dino)
         sc96["kv_retention_frac"] = round(float(st96["kv_retention_frac"]), 4)
         sc96["vram_compression_ratio"] = round(float(st96["vram_compression_ratio"]), 2)
@@ -998,7 +999,7 @@ def eval_stage9b_256px_oral_fig1_and_vram(steps: int = 2000, temperature: float 
         if label in ("standard_mrope_w2ruler", "standard_mrope_2tier_w4", "standard_mrope_2tier_w4_sink2_w14", "jacobian_helical_2tier_w4", "jacobian_2tier_evict_tau005"):
             vis_96[label] = rgb96[:4]
 
-        gp64, stp64 = _rollout(cur_m, p64_tok, p64_act, 72, 16, sw=sw, ev=ev, temp=0.85, base_seed=9100, chunk_bs=8)
+        gp64, stp64 = _rollout(cur_m, p64_tok, p64_act, 72, 16, sw=sw, ev=ev, temp=0.85, base_seed=9100, chunk_bs=24)
         scp64, rgbp64 = _score(gp64, p64_tok[:, 71 * P : 72 * P], gt_p64_rgb, gt_p64_prev, gt_p64_r2p1d)
         scp64["kv_retention_frac"] = round(float(stp64["kv_retention_frac"]), 4)
         res_p64["arms"][label] = scp64
