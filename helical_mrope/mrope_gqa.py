@@ -148,13 +148,18 @@ def _gqa_frame_window_sdpa(
         and T >= 128
         and (T % 128 == 0)
     ):
-        bm = _get_flex_block_mask(T, P, w_frames, sink_frames, q.device)
-        # If already inside torch.compile tracing, call flex_attention directly; else use cached compiled kernel
+        # Inside torch.compile(model) (all Phase 1-3 training runs): fuse flex_attention directly into the graph!
         if torch.compiler.is_compiling():
+            bm = _get_flex_block_mask(T, P, w_frames, sink_frames, q.device)
             return flex_attention(q, k, v, block_mask=bm, enable_gqa=(q.shape[1] != k.shape[1]))
-        if _COMPILED_FLEX_ATTN is None:
-            _COMPILED_FLEX_ATTN = torch.compile(flex_attention)
-        return _COMPILED_FLEX_ATTN(q, k, v, block_mask=bm, enable_gqa=(q.shape[1] != k.shape[1]))
+        # In eager mode, use FlexAttention only at very long T (>= 16384, e.g. 256x256 96f/144f) with dynamic=False
+        # to avoid PyTorch 2.5.1 symbolic-batch lowering crashes across varying eval batch sizes; for T < 16384,
+        # CUTLASS EfficientAttention via _gqa_sdpa is O(1)-memory and zero-compile-latency!
+        if T >= 16384:
+            bm = _get_flex_block_mask(T, P, w_frames, sink_frames, q.device)
+            if _COMPILED_FLEX_ATTN is None:
+                _COMPILED_FLEX_ATTN = torch.compile(flex_attention, dynamic=False)
+            return _COMPILED_FLEX_ATTN(q, k, v, block_mask=bm, enable_gqa=(q.shape[1] != k.shape[1]))
 
     if fallback_mask is None:
         idx = torch.arange(T, device=q.device)
