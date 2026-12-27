@@ -1,0 +1,14 @@
+{
+  "n_params": 197043488,
+  "micro_bs": 16,
+  "batch_size": 32,
+  "ms_per_step": 284.77,
+  "tok_per_s": 172603.1,
+  "peak_vram_gb": 22.63,
+  "n_skipped_nan": 0,
+  "step50_loss": 8.8427,
+  "proj_4arm_3500st_usd": 5.62,
+  "SMOKE_PASS": true,
+  "elapsed_s": 51.9,
+  "est_cost_usd": 0.062
+}
