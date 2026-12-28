@@ -6,12 +6,26 @@ Shuai Bai, Yuxuan Cai, Ruizhe Chen, Keqin Chen, Xionghui Chen, Zesen Cheng,
 \newblock {Qwen3-VL} technical report.
 \newblock {\em arXiv preprint arXiv:2511.21631}, 2025.
 
+\bibitem{bolya2023tome}
+Daniel Bolya, Cheng-Yang Fu, Xiaoliang Dai, Peizhao Zhang, Christoph
+  Feichtenhofer, and Judy Hoffman.
+\newblock Token merging: Your {ViT} but faster.
+\newblock In {\em International Conference on Learning Representations (ICLR)},
+  2023.
+
 \bibitem{bruce2024genie}
 Jake Bruce, Michael~D. Dennis, Ashley Edwards, Jack Parker-Holder, Yuge Shi,
   Edward Hughes, Matthew Lai, Aditi Mavalankar, Richie Steigerwald, Chris Apps,
   et~al.
 \newblock Genie: Generative interactive environments.
 \newblock In {\em International Conference on Machine Learning (ICML)}, 2024.
+
+\bibitem{chen2024fastv}
+Liang Chen, Haozhe Zhao, Tianyu Liu, Shuai Bai, Junyang Lin, Chang Zhou, and
+  Baobao Chang.
+\newblock An image is worth 1/2 tokens after layer 2: Plug-and-play inference
+  acceleration for large vision-language models.
+\newblock In {\em European Conference on Computer Vision (ECCV)}, 2024.
 
 \bibitem{chen2025hope}
 Yuhan Chen, Ang Lv, Jian Luan, Bin Wang, and Wei Liu.
@@ -45,6 +59,13 @@ Olga Golovneva, Tianlu Wang, Jason Weston, and Sainbayar Sukhbaatar.
 \newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
   2024.
 
+\bibitem{jin2024chatunivi}
+Peng Jin, Ryuichi Takanobu, Wancai Zhang, Xiaochun Cao, and Li~Yuan.
+\newblock {Chat-UniVi}: Unified visual representation empowers large language
+  models with image and video understanding.
+\newblock In {\em IEEE/CVF Conference on Computer Vision and Pattern
+  Recognition (CVPR)}, 2024.
+
 \bibitem{khazatsky2024droid}
 Alexander Khazatsky, Karl Pertsch, Suraj Nair, Ashwin Balakrishna, Sudeep
   Dasari, Siddharth Karamcheti, Soroush Nasiriany, Mohan~Kumar Srirama,
@@ -60,6 +81,12 @@ Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody~Hao Yu,
 \newblock In {\em ACM SIGOPS Symposium on Operating Systems Principles (SOSP)},
   2023.
 
+\bibitem{li2024vidtome}
+Xirui Li, Chao Ma, Xiaokang Yang, and Ming-Hsuan Yang.
+\newblock {VidToMe}: Video token merging for zero-shot video editing.
+\newblock In {\em IEEE/CVF Conference on Computer Vision and Pattern
+  Recognition (CVPR)}, 2024.
+
 \bibitem{li2024snapkv}
 Yuhong Li, Yingbing Huang, Bowen Yang, Bharat Venkitesh, Acyr Locatelli,
   Hanchen Ye, Tianle Cai, Patrick Lewis, and Deming Chen.
@@ -67,11 +94,26 @@ Yuhong Li, Yingbing Huang, Bowen Yang, Bharat Venkitesh, Acyr Locatelli,
 \newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
   2024.
 
+\bibitem{liang2022evit}
+Youwei Liang, Chongjian Ge, Zhan Tong, Yibing Song, Jue Wang, and Pengtao Xie.
+\newblock Not all patches are what you need: Expediting vision transformers via
+  token reorganizations.
+\newblock In {\em International Conference on Learning Representations (ICLR)},
+  2022.
+
 \bibitem{lin2025fox}
 Zhixuan Lin, Evgenii Nikishin, Xu~Owen He, and Aaron Courville.
 \newblock Forgetting transformer: Softmax attention with a forget gate.
 \newblock In {\em International Conference on Learning Representations (ICLR)},
   2025.
+
+\bibitem{liu2023scissorhands}
+Zichang Liu, Aditya Desai, Fangshuo Liao, Weitao Wang, Victor Xie, Zhaozhuo Xu,
+  Anastasios Kyrillidis, and Anshumali Shrivastava.
+\newblock {Scissorhands}: Exploiting the persistence of importance hypothesis
+  for {LLM} {KV} cache compression at test time.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
+  2023.
 
 \bibitem{oquab2024dinov2}
 Maxime Oquab, Timoth{\'e}e Darcet, Th{\'e}o Moutakanni, Huy Vo, Marc
@@ -104,6 +146,13 @@ Ilija Radosavovic, Baifeng Shi, Letian Fu, Ken Goldberg, Trevor Darrell, and
 \newblock Robot learning with sensorimotor pre-training.
 \newblock In {\em Conference on Robot Learning (CoRL)}, 2023.
 
+\bibitem{rao2021dynamicvit}
+Yongming Rao, Wenliang Zhao, Benlin Liu, Jiwen Lu, Jie Zhou, and Cho-Jui Hsieh.
+\newblock {DynamicViT}: Efficient vision transformers with dynamic token
+  sparsification.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
+  2021.
+
 \bibitem{shah2024flashattention3}
 Jay Shah, Ganesh Bikshandi, Ying Zhang, Vijay Thakkar, Pradeep Ramani, and Tri
   Dao.
@@ -118,6 +167,15 @@ Rutav Shah, Roberto Mart{\'i}n-Mart{\'i}n, and Yuke Zhu.
   specifications.
 \newblock In {\em Conference on Robot Learning (CoRL)}, 2023.
 
+\bibitem{song2024moviechat}
+Enxin Song, Wenhao Chai, Guanhong Wang, Yucheng Zhang, Haoyang Zhou, Feiyang
+  Wu, Haozhe Chi, Xun Guo, Tianbo Ye, Yanting Zhang, Yang Lu, Jenq-Neng Hwang,
+  and Gaoang Wang.
+\newblock {MovieChat}: From dense token to sparse memory for long video
+  understanding.
+\newblock In {\em IEEE/CVF Conference on Computer Vision and Pattern
+  Recognition (CVPR)}, 2024.
+
 \bibitem{soomro2012ucf101}
 Khurram Soomro, Amir~Roshan Zamir, and Mubarak Shah.
 \newblock {UCF101}: A dataset of 101 human actions classes from videos in the
@@ -128,6 +186,20 @@ Khurram Soomro, Amir~Roshan Zamir, and Mubarak Shah.
 Jianlin Su, Murtadha Ahmed, Yu~Lu, Shengfeng Pan, Wen Bo, and Yunfeng Liu.
 \newblock {RoFormer}: Enhanced transformer with rotary position embedding.
 \newblock {\em Neurocomputing}, 568:127063, 2024.
+
+\bibitem{tang2024quest}
+Jiaming Tang, Yilong Zhao, Kan Zhu, Guangxuan Xiao, Baris Kasikci, and Song
+  Han.
+\newblock {Quest}: Query-aware sparsity for efficient long-context {LLM}
+  inference.
+\newblock In {\em International Conference on Machine Learning (ICML)}, 2024.
+
+\bibitem{tao2025dycoke}
+Keda Tao, Can Qin, Haoxuan You, Yang Sui, and Huan Wang.
+\newblock {DyCoke}: Dynamic compression of tokens for fast video large language
+  models.
+\newblock In {\em IEEE/CVF Conference on Computer Vision and Pattern
+  Recognition (CVPR)}, 2025.
 
 \bibitem{olmo2025olmo2}
 {Team OLMo}, Pete Walsh, Luca Soldaini, Dirk Groeneveld, Kyle Lo, Shane Arora,

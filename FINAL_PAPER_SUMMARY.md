@@ -1,10 +1,9 @@
-# Event-Clock & Riemannian-Jacobian Helical M-RoPE for Causal 2D+T Video World Models — Master Research Dossier (Phases 0–3 Complete)
+# Event-Clock & Key-Folded Log-Novelty Helical M-RoPE for Causal 2D+T Video World Models — Master Research Dossier (Stages M0–10)
 
-- **Date:** 2026-12-27
+- **Date:** 2026-12-28
 - **Repository:** [`metanoetes/helical-mrope`](https://github.com/metanoetes/helical-mrope) (`main`)
-- **Total Modal H100 Spend (100% Frozen, All Runs Including Failed/Timed-Out/Cancelled):** **`$85.098 / $100.00`** (`$14.902` unspent reserve; calibrated `$4.30/hr` all-in H100 rate, `scaledown_window=2`)
-- **Automated Verification Suite (`pytest -q`):** **`121 passed, 1 skipped, 0 failed`** in `30.75s` (zero future-patch leak `0.000000`, zero causal action-leak, exact `< 1e-4` physical vs. masked KV-cache parity, WGMMA `d_ff % 16 == 0`, zero-recompile `jacobian_eps_buf`, canonical `11×11` Gaussian SSIM, bit-exact per-episode RNG, strict non-sink `Mid-ReExp` masking).
-- **Independent Adversarial Oversight:** **10 Fresh Read-Only Gemini Neon (XHigh) Area-Chair Reviews** across all phases (M0 pause → Step 1 math/bug audit → Stage 3B → Stage 3B-v2 → Stage 4 → Stage 5 → Gate #7 `7.0/10` → Gate #8 `7.5/10` → Gate #9 `8.0/10` → **Final Gate #10 Sign-Off: `FINAL SIGN-OFF APPROVED`, `8.5 / 10` Strong Accept / Competitive Spotlight at NeurIPS/ICML, Confidence `4.5 / 5`**). All Gate #10 quarantines, subset-hygiene rules, and honest disclosures are strictly enforced below.
+- **Total Cumulative Modal H100 Spend (All Runs Stages M0–10 Including Failed/Timed-Out/Retried Pilots):** **`$100.01`** (Stages M0–9 `$85.098` + Stage 10 `FoX`/`EMA-FoX`/`CoPE` 3-seed closure `$14.914`; calibrated `$4.30/hr` all-in H100 rate, `scaledown_window=2`)
+- **Automated Verification Suite (`pytest -q`):** **`138 passed, 1 skipped, 0 failed`** (zero future-patch leak `0.000000`, zero causal action-leak, exact `< 1e-4` physical vs. masked KV-cache parity, WGMMA `d_ff % 16 == 0`, zero-recompile `jacobian_eps_buf`, Stage 10 `FoX`/`EMA-FoX`/`CoPE` parity, canonical `11×11` Gaussian SSIM, bit-exact per-episode RNG, strict non-sink `Mid-ReExp` masking).
 
 ---
 
@@ -12,10 +11,10 @@
 
 Causal video world models using wall-clock temporal encodings (`M-RoPE`, `VideoRoPE`, `HoPE`) advance temporal phase by $+1$ per frame regardless of scene motion, causing rotary phase drift and closed-loop visual collapse under variable frame rates (`3×–4×` FPS), long idle pauses (`Pause64`), and horizon extrapolation (`5×–6×` training length). Offline frequency rescaling (`YaRN-T`) requires knowing target horizon/FPS upfront and degrades under non-uniform pauses; fixed-window truncation (`StreamingLLM` / `Sink(2)+W`) avoids rotary blowup only by **amputating long-range history**, erasing occlusion re-exposure (`Mid-ReExp 24+`) and causing frozen trajectories after extended zero-action pauses.
 
-We introduce, implement, and validate two complementary, **unmodified-FlashAttention / `FlexAttention`** (`0` custom attention kernels) `2D+T` proper-time mechanisms using **`-0.09%` to `-0.36%` FEWER parameters** than matched `M-RoPE` across `30M`, `82M`, and `197M` scale:
+We introduce, implement, and validate two complementary, **unmodified-FlashAttention / `FlexAttention`** (`0` custom attention kernels) `2D+T` event-clock mechanisms using **`-0.09%` to `-0.36%` FEWER parameters** than matched `M-RoPE` across `30M`, `82M`, and `197M` scale:
 
-1. **`Event-Clock Helical M-RoPE` (`naive_helical_mean_rot`, 1-tier):** Replaces wall-clock $t$ with a strictly raster-causal (`0.000000` future-patch leak), patch-matched `mean`-EMA dead-zone event clock $C_{f,k} = \sum_{\tau < f} g_{\tau,k}$ ($d_g = 32$, $S_{-1,p,k} = \mathbf{0}$, $\gamma_k \in (0, 0.95)$; exact $1/K$ FPS-linear pooling and exact intra-frame `(H,W)` identity) paired with 14-bit Dekker double-`bf16` helical damping (`-λ_k (C_m - C_n)` in 4 existing head channels, QK-only `value_mode="none"`) and one `W=2` local ruler KV group.
-2. **`Riemannian-Jacobian 2-Tier Helical M-RoPE` (`jacobian_helical_2tier_w4`, 2-tier):** Embeds the exact change-of-variables per-patch dwell measure $b_{n,k} = \log(g_{f_n,p_n,k} + \varepsilon)$ (`\beta = 1` on archive groups `hk=0,1`, pole-free log-linear annealing $\varepsilon: 50.0 \to 10^{-4}$ via zero-recompile `jacobian_eps_buf`) **at zero extra channels or attention FLOPs** inside the 4 existing Dekker key channels, paired with two fixed $O(1)$ local sliding-window rulers (`hk=2: W=4`, `hk=3: W=2`). Near-static patches ($g_{f,p,k} \le \tau$) receive vanishing softmax weight and are **physically evicted in-place from the KV cache** (`W_prot = 0`, `attn_mask=None`, finite `-2048.0` Dekker sentinel for ragged `B>1`). Always benchmarked against strictly matched **`standard_mrope_2tier_w4`** (`W=4, W=2`) alongside `M-RoPE (w2)`, `HoPE`, `VideoRoPE*`, offline oracle `YaRN-T`, and `Sink(2)+W`.
+1. **`Event-Clock Helical M-RoPE` (`naive_helical_mean_rot`, 1-tier):** Replaces wall-clock $t$ with a strictly raster-causal (`0.000000` future-patch leak), patch-matched `mean`-EMA dead-zone event clock $C_{f,k} = \sum_{\tau < f} g_{\tau,k}$ ($d_g = 32$, $S_{-1,p,k} = \mathbf{0}$, $\gamma_k \in (0, 0.95)$; exact $1/K$ FPS-linear pooling and exact intra-frame `(H,W)` identity) paired with 14-bit Dekker double-`bf16` exponential decay (`-λ_k (C_m - C_n)` in 4 existing head channels, QK-only `value_mode="none"`) and one `W=2` local ruler KV group.
+2. **`Log-Novelty-Weighted 2-Tier Helical M-RoPE` (`jacobian_helical_2tier_w4`, 2-tier):** Embeds a key-only additive scalar log-novelty softmax bias $b_{n,k} = \log(g_{f_n,p_n,k} + \varepsilon)$ (`\beta = 1` on archive groups `hk=0,1`, log-linear annealing $\varepsilon: 50.0 \to 10^{-4}$ via zero-recompile `jacobian_eps_buf`; motivated by 1D quadrature step-size weighting $dC = g\,dt$, with no geometric metric tensor constructed) **at zero extra channels or attention FLOPs** inside the 4 existing Dekker key channels, paired with two fixed $O(1)$ local sliding-window rulers (`hk=2: W=4`, `hk=3: W=2`). Near-static patches ($g_{f,p,k} \le \tau$) receive vanishing softmax weight and are **physically evicted in-place from the KV cache** (`W_prot = 0`, `attn_mask=None`, finite `-2048.0` Dekker sentinel for ragged `B>1`). Always benchmarked against strictly matched **`standard_mrope_2tier_w4`** (`W=4, W=2`) alongside `M-RoPE (w2)`, `HoPE`, `VideoRoPE*`, offline oracle `YaRN-T`, `Sink(2)+W`, and Stage 10 matched 3-seed `FoX`, `EMA-FoX`, and `CoPE`.
 
 ### Headline Referee-Proof Results (5 Real-Video Corpora, `> 6.2M` Tokenized Frames, `30M → 82M → 197M`, `128px → 256px`)
 - **DROID `81.8M` Unconditional 3-Seed Closure (`seeds {42,101,202}`):** `jacobian_helical_2tier_w4` sweeps `3/3` seeds vs. strictly matched `standard_mrope_2tier_w4` across `FPS3x` (`d = -7.95/-3.97`), `144f` (`d = -8.48/-3.59`), `Mid-ReExp 24+` (`3.334` vs. `3.857`, `d = -2.56`), and **`Pause64` (`17.5×` lower drift**, `+0.0580` vs. `+1.0169`, `d = -28.9`), while evicting **`89.1%` KV at `KL = 0.0012`** (`τ = 0.005`: `KL = 0.00014`). `naive_helical_mean_rot` wins `#1` ID (`1.7333`) and `#1` dense `Mid-ReExp` (`3.1628`). Both avoid `82M VideoRoPE*`'s `144f`/`Pause64` collapse (`1.4889` / `7.376`) and beat offline oracle `YaRN-T` on ID, `144f` Ov, and `Pause64`.
@@ -169,6 +168,10 @@ We introduce, implement, and validate two complementary, **unmodified-FlashAtten
 | **`197M`** `2tier_w4` (dense) *(visually collapsed)* | `52.2%` | *`88.0`* *(PSNR `16.19`, LPIPS `0.233`!)* | — | `11.56` | `16.19` | `0/32` | `1/32` |
 | **`197M`** `2tier_w4 + Sink(2)+W(22)` | `14.8%` | `112.1` | — | `12.21` | `17.30` | `3/32` | `8/32` |
 | **`197M`** **`jac_2tier_evict_tau005`** (`93.5%` ev) | **`6.5%`** | `100.8` (`dense 98.6`) | — | **`12.60`** (**#1**) | `17.48` | **`0/32`** | **`0/32`** |
+| *`81.9M` (`T = 0.50` Pause64 sweep): `w2 / 2tier / Sink+W`* | `76/52/15%` | `138.6 / 138.1 / 137.6` | `64.3 / 63.9 / 63.3` | `12.26–12.27` | `17.63` | `28 / 31 / 29` | `32 / 32 / 32` |
+| *`81.9M` (`T = 0.50` Pause64 sweep): `Helical / Jac dense / Jac evict`* | `76 / 52 / 5.6–6.3%` | `135.1 / 135.0 / 134.2–134.7` | `60.0 / 59.8 / 58.7–61.1` | `12.26–12.28` | `17.62` | `21 / 12 / 14–15` | `31 / 27 / 27–30` |
+
+*Temperature Disclosure (`stage9d1_fvd_and_5fps.json`): Eliminating exact `Pause64` freezing (`0/32`) holds under stochastic `T = 0.85` decoding. At low temperature `T = 0.50`, all models freeze heavily (`28–31/32` exact / `32/32` near for `M-RoPE`/`Sink+W`; `12–15/32` exact / `27–30/32` near for `Jacobian`, still `>2×` lower exact freezes, Fisher `p ≤ 1.1×10⁻³`). All Table 4 closed-loop FVD/`Pause64` evaluations are single-seed (`s42`).*
 
 ---
 
@@ -223,10 +226,11 @@ We introduce, implement, and validate two complementary, **unmodified-FlashAtten
 | **Phase 3 — Stage 9A** | `197M d_head=128` 50-step smoke (`$0.062`) + 4-arm scaling law (`$4.664`) | `$4.726` | `$64.785` | — |
 | **Phase 3 — Stage 9D-1** | Canonical K400 3D FVD + `T ∈ {0.0,0.5,0.85}` + `5 fps 3.2s` rollouts (`81.9M`) | `$1.973` | `$66.758` | — |
 | **Phase 3 — Stage 9D-2** | Trained `197M` rollouts (`n=128`) + real trained-weight `197M` Inductor+CG roofline | `$2.699` | `$69.457` | — |
-| **Phase 3 — Stage 9B** | Native `256×256` (`16×16`): tokenize (`$2.492`) + v1 (`$6.593`: 4×2k + 60m timeout) + v2 (`$6.556`: 4×3.6k + eval) | `$15.641` | `$85.098` | **Gate #10: `8.5 / 10`** (**APPROVED**) |
-| **TOTAL CUMULATIVE** | **100% FROZEN (`$14.902` UNSPENT SAFETY RESERVE UNDER `$100.00` CEILING)** | **`$85.098`** | **`$85.098 / $100.00`** | **Strong Accept / Spotlight** |
+| **Phase 3 — Stage 9B** | Native `256×256` (`16×16`): tokenize (`$2.492`) + v1 (`$6.593`: 4×2k + 60m timeout) + v2 (`$6.556`: 4×3.6k + eval) | `$15.641` | `$85.098` | Phase 3 Complete |
+| **Stage 10** | Matched `82M` `FoX` / `EMA-FoX` / `CoPE` 3-seed closure (`Part A` PoC + rollouts `$4.830`, `Part B` 10-run 3-seed `$7.456`, isolated fresh-container retry `$2.628`) | `$14.914` | `$100.012` | Stage 10 Complete |
+| **TOTAL CUMULATIVE** | **All Stages M0–10 (Including All Failed/Cancelled/Timed-Out/Retried Runs)** | **`$100.012`** | **`$100.012`** | — |
 
-*Budget Transparency Note: Phase 3 totaled `$26.758` (`+$3.46` above the internal `$23.30` Phase 3 sub-cap solely due to Stage 9B-v1's 60-minute eval timeout and converged v2 rerun), ending cleanly at `$85.098 / $100.00` with `$14.902` untouched reserve.*
+*Budget Transparency Note: Stages M0–9 totaled `$85.098`; Stage 10 added `$14.914` for matched 3-seed `FoX`, `EMA-FoX`, and `CoPE` baselines (including isolated fresh-container retries), bringing exact cumulative spend across all runs to `$100.012`.*
 
 ---
 

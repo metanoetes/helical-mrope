@@ -85,7 +85,7 @@ def build_fig1_method_jacobian():
     ax1.set_xlim(0, 10.8)
     ax1.set_ylim(0, 6.6)
     ax1.axis("off")
-    ax1.set_title("(A) Role-Split 2-Tier Helical M-RoPE & Dekker Jacobian", loc="left", pad=6, fontsize=9.4)
+    ax1.set_title("(A) Role-Split 2-Tier Helical M-RoPE & Log-Novelty Bias", loc="left", pad=6, fontsize=9.4)
 
     def box(x, y, w, h, title, lines, fc, ec="#1E293B", tc="#0F172A", fs_t=7.7, fs_b=6.7):
         r = patches.FancyBboxPatch(
@@ -433,7 +433,7 @@ def build_fig4_rollouts_pareto():
     ax1.set_yticklabels(lbls_a, fontsize=7.4)
     ax1.set_xlim(75, 166)
     ax1.set_xlabel(r"Canonical K400 3D FVD (R(2+1)D-18)  ↓", fontsize=8.4)
-    ax1.set_title("(A) 5fps 3.2s Pause64 (81.9M, n=32)", fontsize=9.1)
+    ax1.set_title("(A) 5fps 3.2s Pause64 (81.9M, n=32, T=0.85)", fontsize=9.1)
     for b, v, frz in zip(bars, vals_a, frz_a):
         col_txt = "#0F766E" if frz == 0 else "#991B1B"
         ax1.text(v + 1.0, b.get_y() + b.get_height() / 2, f"{v:.1f} ({frz}/32 frz)",
