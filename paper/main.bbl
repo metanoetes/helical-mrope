@@ -1,5 +1,11 @@
 \begin{thebibliography}{10}
 
+\bibitem{babaeizadeh2021fitvid}
+Mohammad Babaeizadeh, Mohammad~Taghi Saffar, Suraj Nair, Sergey Levine, Chelsea
+  Finn, and Dumitru Erhan.
+\newblock {FitVid}: Overfitting in pixel-level video prediction.
+\newblock {\em arXiv preprint arXiv:2106.13195}, 2021.
+
 \bibitem{bai2025qwen3vl}
 Shuai Bai, Yuxuan Cai, Ruizhe Chen, Keqin Chen, Xionghui Chen, Zesen Cheng,
   Lianghao Deng, Wei Ding, Chang Gao, Chunjiang Ge, et~al.
@@ -53,11 +59,23 @@ Juechu Dong, Boyuan Feng, Driss Guessous, Yanbo Liang, and Horace He.
 \newblock In {\em Proceedings of Machine Learning and Systems (MLSys)}, 2025.
 \newblock arXiv:2412.05496.
 
+\bibitem{ebert2017bair}
+Frederik Ebert, Chelsea Finn, Alex~X. Lee, and Sergey Levine.
+\newblock Self-supervised visual planning with temporal skip connections.
+\newblock In {\em Conference on Robot Learning (CoRL)}, 2017.
+
 \bibitem{golovneva2024cope}
 Olga Golovneva, Tianlu Wang, Jason Weston, and Sainbayar Sukhbaatar.
 \newblock Contextual position encoding: Learning to count what's important.
 \newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
   2024.
+
+\bibitem{gupta2023maskvit}
+Agrim Gupta, Stephen Tian, Yunzhi Zhang, Jiajun Wu, Roberto
+  Mart{\'i}n-Mart{\'i}n, and Li~Fei-Fei.
+\newblock {MaskViT}: Masked visual pre-training for video prediction.
+\newblock In {\em International Conference on Learning Representations (ICLR)},
+  2023.
 
 \bibitem{jin2024chatunivi}
 Peng Jin, Ryuichi Takanobu, Wancai Zhang, Xiaochun Cao, and Li~Yuan.
@@ -187,6 +205,13 @@ Jianlin Su, Murtadha Ahmed, Yu~Lu, Shengfeng Pan, Wen Bo, and Yunfeng Liu.
 \newblock {RoFormer}: Enhanced transformer with rotary position embedding.
 \newblock {\em Neurocomputing}, 568:127063, 2024.
 
+\bibitem{sun2024llamagen}
+Peize Sun, Yi~Jiang, Shoufa Chen, Shilong Zhang, Bingyue Peng, Ping Luo, and
+  Zehuan Yuan.
+\newblock Autoregressive model beats diffusion: Llama for scalable image
+  generation.
+\newblock {\em arXiv preprint arXiv:2406.06525}, 2024.
+
 \bibitem{tang2024quest}
 Jiaming Tang, Yilong Zhao, Kan Zhu, Guangxuan Xiao, Baris Kasikci, and Song
   Han.
@@ -262,6 +287,18 @@ Guangxuan Xiao, Yuandong Tian, Beidi Chen, Song Han, and Mike Lewis.
 \newblock Efficient streaming language models with attention sinks.
 \newblock In {\em International Conference on Learning Representations (ICLR)},
   2024.
+
+\bibitem{yan2021videogpt}
+Wilson Yan, Yunzhi Zhang, Pieter Abbeel, and Aravind Srinivas.
+\newblock {VideoGPT}: Video generation using {VQ-VAE} and transformers.
+\newblock {\em arXiv preprint arXiv:2104.10157}, 2021.
+
+\bibitem{yu2023magvit}
+Lijun Yu, Yong Cheng, Kihyuk Sohn, Jos{\'e} Lezama, Han Zhang, Huiwen Chang,
+  Alexander~G. Hauptmann, Ming-Hsuan Yang, Yuan Hao, Irfan Essa, and Lu~Jiang.
+\newblock {MAGVIT}: Masked generative video transformer.
+\newblock In {\em IEEE/CVF Conference on Computer Vision and Pattern
+  Recognition (CVPR)}, pages 10459--10469, 2023.
 
 \bibitem{zhang2018lpips}
 Richard Zhang, Phillip Isola, Alexei~A. Efros, Eli Shechtman, and Oliver Wang.

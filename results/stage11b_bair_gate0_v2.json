@@ -1,0 +1,68 @@
+{
+  "meta": {
+    "view": "image_aux1",
+    "n_train_eps": 43264,
+    "n_test_eps": 256,
+    "n_train_shards": 4,
+    "shard_counts": [
+      11000,
+      11000,
+      11000,
+      10264
+    ],
+    "action_mean": [
+      1.619320573809091e-05,
+      -1.4259449926612433e-05,
+      0.5008436441421509,
+      0.2499237209558487
+    ],
+    "action_std": [
+      0.04044213891029358,
+      0.040434829890728,
+      1.1185073852539062,
+      0.8290136456489563
+    ],
+    "r_lag0_train": 0.0194,
+    "r_lag1_train": 0.0118,
+    "r_lag0_test": 0.007,
+    "r_lag1_test": 0.0034,
+    "elapsed_s": 355.9,
+    "tokenizer": "bair_vq8x8_v2048 (LlamaGen VQ-8 fine-tuned strictly on BAIR train aux1_image)",
+    "vocab_size": 2048,
+    "frames_per_ep": 30,
+    "tokens_per_frame": 64,
+    "action_dim": 4,
+    "static_patch_rate_test": 0.6381,
+    "flicker_aba_test": 0.0303,
+    "unique_codes_4k_train": 2048
+  },
+  "vq_ceiling": {
+    "fvd_i3d_16f": 329.814,
+    "psnr_15pred": 24.791,
+    "ssim11_15pred": 0.8914,
+    "lpips_vgg_15pred": 0.0642,
+    "lpips_alex_15pred": 0.0453
+  },
+  "ivideogpt_live_calibration": {
+    "status": "ok",
+    "checkpoint": "thuml/ivideogpt-bair-64-act-cond",
+    "fvd_i3d_k1": 81.381,
+    "fvd_i3d_k10": 63.947,
+    "fvd_i3d_k25": 62.126,
+    "psnr_best10": 23.449,
+    "ssim11_best10": 0.8858,
+    "lpips_vgg_best10": 0.0569,
+    "psnr_best25": 23.786,
+    "ssim11_best25": 0.8918,
+    "lpips_vgg_best25": 0.0545
+  },
+  "gates": {
+    "vq_psnr_ge_25": false,
+    "vq_fvd_le_50": false,
+    "flicker_le_12pct": true,
+    "ivideogpt_fvd_le_95": true,
+    "GATE0_ALL_PASS": false
+  },
+  "elapsed_s": 2383.4,
+  "est_cost_usd": 2.847
+}

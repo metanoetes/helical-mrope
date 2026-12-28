@@ -401,43 +401,48 @@ def build_fig3_crossdomain():
 
 
 def build_fig4_rollouts_pareto():
-    """Fig 4 (Zero Quarantined Metrics!): (A) 81.9M 5fps 3.2s Pause64 Canonical K400 3D FVD + Freeze Counts;
-    (B) 3-seed Moving Wrist Cam (48 rollouts) PSNR vs LPIPS frontier."""
-    d9d1 = load_json("stage9d1_fvd_and_5fps.json")
+    """Fig 4 (Zero Quarantined Metrics!): (A) 3-Seed 81.9M 5fps 3.2s Pause64 Canonical K400 3D FVD + Freeze Counts
+    (96 rollouts = 3 seeds x 32 clips, Stage 11A); (B) 3-seed Moving Wrist Cam (48 rollouts) PSNR vs LPIPS frontier."""
+    d11a = load_json("stage11a_3seed_flagship_rollouts.json")
     d9c = load_json("stage9c_berkeley_3seed.json")
 
-    p64 = d9d1["partB_temp_and_5fps_3p2s"]["pause64_3p2s_T085"]
+    by_s = d11a["by_seed"]
+    seeds = [str(s) for s in d11a["seeds"]]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(8.8, 3.75), gridspec_kw={"width_ratios": [1.05, 1.08]})
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(8.8, 3.75), gridspec_kw={"width_ratios": [1.10, 1.05]})
 
-    # Panel A: 5fps 3.2s Zero-Action Pause64 K400 3D FVD (R(2+1)D-18) + exact freeze counts
+    # Panel A: 3-Seed 5fps 3.2s Zero-Action Pause64 K400 3D FVD (R(2+1)D-18, mean ± SD) + exact freeze totals (/96)
     order_a = [
-        ("jacobian_helical_2tier_w4", "Jacobian (2-tier)\n(dense)", C_JAC),
-        ("jacobian_2tier_evict_tau0005", "Jacobian (2-tier)\n(93.2% evict)", C_JAC_EV),
-        ("jacobian_2tier_evict_tau005", "Jacobian (2-tier)\n(94.1% evict)", "#2DD4BF"),
-        ("naive_helical_mean_rot", "Helical (1-tier)\n(dense)", C_NAIVE),
-        ("standard_mrope_2tier_w4", "M-RoPE (2-tier)\n(dense)", C_2T),
-        ("standard_mrope_w2ruler", "M-RoPE (w2)\n(dense)", C_W2),
+        ("jacobian_helical_2tier_w4", "Jacobian (2-tier)\n(dense, 3s)", C_JAC),
+        ("jacobian_2tier_evict_tau0005", "Jacobian (2-tier)\n(93.6% evict, 3s)", C_JAC_EV),
+        ("jacobian_2tier_evict_tau005", "Jacobian (2-tier)\n(94.5% evict, 3s)", "#2DD4BF"),
+        ("cope_frame_2tier_w4", "CoPE (2-tier)\n(dense, 3s)", "#8B5CF6"),
         ("standard_mrope_2tier_w4_sink2_w22", "M-RoPE (2-tier)\n+ Sink(2)+W(22)", C_SINK),
-        ("copy_last_frame", "copy_last_frame\n(trivial)", C_COPY),
+        ("fox_dekker_2tier_w4", "FoX (2-tier)\n(dense, 3s)", "#EC4899"),
+        ("standard_mrope_2tier_w4", "M-RoPE (2-tier)\n(dense, 3s)", C_2T),
     ]
     y = np.arange(len(order_a))
-    vals_a = [p64[k]["fvd_r2plus1d18"] for k, _, _ in order_a]
-    frz_a = [p64[k]["exact_freeze_cnt"] for k, _, _ in order_a]
+    vals_a, errs_a, frz_a = [], [], []
+    for k, _, _ in order_a:
+        f_list = [by_s[s]["pause64_3p2s_T085"][k]["fvd_r2plus1d18"] for s in seeds]
+        m_v, s_v = mean_sd(f_list)
+        vals_a.append(m_v)
+        errs_a.append(s_v)
+        frz_a.append(sum(int(by_s[s]["pause64_3p2s_T085"][k]["exact_freeze_cnt"]) for s in seeds))
     cols_a = [c for _, _, c in order_a]
     lbls_a = [l for _, l, _ in order_a]
 
-    bars = ax1.barh(y, vals_a, color=cols_a, height=0.66, edgecolor="#0F172A", lw=0.6)
+    bars = ax1.barh(y, vals_a, xerr=errs_a, capsize=3.0, color=cols_a, height=0.66, edgecolor="#0F172A", lw=0.6)
     ax1.invert_yaxis()
     ax1.set_yticks(y)
     ax1.set_yticklabels(lbls_a, fontsize=7.4)
-    ax1.set_xlim(75, 166)
-    ax1.set_xlabel(r"Canonical K400 3D FVD (R(2+1)D-18)  ↓", fontsize=8.4)
-    ax1.set_title("(A) 5fps 3.2s Pause64 (81.9M, n=32, T=0.85)", fontsize=9.1)
-    for b, v, frz in zip(bars, vals_a, frz_a):
+    ax1.set_xlim(75, 174)
+    ax1.set_xlabel(r"Canonical K400 3D FVD (R(2+1)D-18, mean$\pm$SD)  ↓", fontsize=8.2)
+    ax1.set_title("(A) 3-Seed 5fps 3.2s Pause64 (81.9M, 96 Rollouts)", fontsize=8.9)
+    for b, v, e, frz in zip(bars, vals_a, errs_a, frz_a):
         col_txt = "#0F766E" if frz == 0 else "#991B1B"
-        ax1.text(v + 1.0, b.get_y() + b.get_height() / 2, f"{v:.1f} ({frz}/32 frz)",
-                 va="center", fontsize=7.4, fontweight="bold", color=col_txt)
+        ax1.text(v + e + 1.2, b.get_y() + b.get_height() / 2, f"{v:.1f} ({frz}/96 frz)",
+                 va="center", fontsize=7.2, fontweight="bold", color=col_txt)
 
     # Panel B: 3-Seed Moving Wrist Camera Rollouts (48 eps across 3 seeds, mean ± SD)
     by_spec = {}

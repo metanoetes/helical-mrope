@@ -1,0 +1,169 @@
+{
+  "repo_id": "metanoetes/helical-mrope",
+  "n_uploaded": 27,
+  "files": [
+    {
+      "hf_path": "checkpoints/droid_82m_act/jacobian_helical_2tier_w4_s3000_seed42.pt",
+      "size_mb": 311.4,
+      "sha256": "15d44bc47f09ad51d610f07c11e593fce919bc63bcf4860f9dccf2d5c1ea882e",
+      "description": "81.6M Jacobian (2-tier) DROID act-cond seed 42"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/jacobian_helical_2tier_w4_s3000_seed101.pt",
+      "size_mb": 311.4,
+      "sha256": "181c2d72327348c57aad1bfdecf30d469018e7ce97dc24ae63c5e73dba199d3f",
+      "description": "81.6M Jacobian (2-tier) DROID act-cond seed 101"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/jacobian_helical_2tier_w4_s3000_seed202.pt",
+      "size_mb": 311.4,
+      "sha256": "393bfa31bcd7c5e79ef5104e3bb7be3086680caea0032bd60bbeff2a82f93098",
+      "description": "81.6M Jacobian (2-tier) DROID act-cond seed 202"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/standard_mrope_2tier_w4_s3000_seed42.pt",
+      "size_mb": 312.51,
+      "sha256": "333e62bfa31accfbe493dc8ffcbe9444765a22b303178abbf168c9474f19a0e4",
+      "description": "81.9M M-RoPE (2-tier) DROID act-cond seed 42"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/standard_mrope_2tier_w4_s3000_seed101.pt",
+      "size_mb": 312.51,
+      "sha256": "1a0a71f9931d68c948c6df2744f152d19775cceb7c0999a89b883d89f63e6987",
+      "description": "81.9M M-RoPE (2-tier) DROID act-cond seed 101"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/standard_mrope_2tier_w4_s3000_seed202.pt",
+      "size_mb": 312.51,
+      "sha256": "1d593ba3b9ced7aab96315bccb24fa1bb3d27e42830e34327b9b5a3a42364d24",
+      "description": "81.9M M-RoPE (2-tier) DROID act-cond seed 202"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/fox_dekker_2tier_w4_s3000_seed42.pt",
+      "size_mb": 336.02,
+      "sha256": "f45972324e389be4f37dd4789c626a7c61e7a9c46d870918de2d5dbf2dedb666",
+      "description": "81.8M FoX (2-tier) DROID act-cond seed 42"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/fox_dekker_2tier_w4_s3000_seed101.pt",
+      "size_mb": 336.02,
+      "sha256": "51fa013b01bcb8226e14d41f1feee523651b6cb7829633ffcca86cfcf46814c7",
+      "description": "81.8M FoX (2-tier) DROID act-cond seed 101"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/fox_dekker_2tier_w4_s3000_seed202.pt",
+      "size_mb": 336.02,
+      "sha256": "ac5a65b002cd529dff8c3577911e2e55b2f0ec9936a0788428f007e64bf25b87",
+      "description": "81.8M FoX (2-tier) DROID act-cond seed 202"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/cope_frame_2tier_w4_s3000_seed42.pt",
+      "size_mb": 336.1,
+      "sha256": "366d29057f753910f146623fe5ccfff98436141713067cc354a964b23305be3d",
+      "description": "81.8M CoPE (2-tier) DROID act-cond seed 42"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/cope_frame_2tier_w4_s3000_seed101.pt",
+      "size_mb": 336.1,
+      "sha256": "2d8c4eaf3d3d55c6f3cb4fb0802f48bb42093e6883cfd7d80e80b0543e38a394",
+      "description": "81.8M CoPE (2-tier) DROID act-cond seed 101"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/cope_frame_2tier_w4_s3000_seed202.pt",
+      "size_mb": 336.1,
+      "sha256": "8d8815159cb91a0c9cbaaeda739222093148ff45e0374fe8e62c5ae71c9bb268",
+      "description": "81.8M CoPE (2-tier) DROID act-cond seed 202"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/ema_fox_2tier_w4_s3000_seed42.pt",
+      "size_mb": 335.4,
+      "sha256": "ced1037c523c4dbee6647b244ac8f52700f735e346faf2f63e289b9e26b295cc",
+      "description": "81.6M EMA-FoX (2-tier) DROID act-cond seed 42"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/naive_helical_mean_rot_s3000_seed42.pt",
+      "size_mb": 311.4,
+      "sha256": "61186fa8de643dc269f0ee587ea37544a7d04874063470d177f8192266923607",
+      "description": "81.6M Helical (1-tier) DROID act-cond seed 42"
+    },
+    {
+      "hf_path": "checkpoints/droid_197m_act/jacobian_helical_2tier_w4_s3500_seed42.pt",
+      "size_mb": 751.74,
+      "sha256": "a5397bb30c9933684ddf5adfeeee1492b247a393941c069b9b884cbe78a619b6",
+      "description": "197.0M Jacobian (2-tier) DROID act-cond seed 42"
+    },
+    {
+      "hf_path": "checkpoints/droid_197m_act/standard_mrope_2tier_w4_s3500_seed42.pt",
+      "size_mb": 752.71,
+      "sha256": "502adffd186adb1b6f5a77c7e4958832820c435f8cf422a2e3bf62f8e299211e",
+      "description": "197.3M M-RoPE (2-tier) DROID act-cond seed 42"
+    },
+    {
+      "hf_path": "checkpoints/droid_197m_act/naive_helical_mean_rot_s3500_seed42.pt",
+      "size_mb": 751.74,
+      "sha256": "f6de4d9cc694c0e2b2042d1a262af498ca90741dd83a3e78db90bbd827cea6d7",
+      "description": "197.0M Helical (1-tier) DROID act-cond seed 42"
+    },
+    {
+      "hf_path": "checkpoints/droid_197m_act/standard_mrope_w2ruler_s3500_seed42.pt",
+      "size_mb": 752.71,
+      "sha256": "41e0ed14845823c269b5f9baf054a1a3a15b628bb2ff26cddce9a6f0e17a2285",
+      "description": "197.3M M-RoPE (w2) DROID act-cond seed 42"
+    },
+    {
+      "hf_path": "eval_data/droid_val_flagship/droid_val_n128_p64_eval.pt",
+      "size_mb": 3.2,
+      "sha256": "a5f34760ef345e8365a0938649cc48ae7edcdb9e200e2647da7e738a4d2c6c98",
+      "description": "DROID exact Stage 9D-1/11A val splits (n=128 15fps + ref128 + n=32 5fps Pause64 tokens & 16-d actions)"
+    },
+    {
+      "hf_path": "checkpoints/bair_77m_act/jacobian_helical_2tier_w4_s4000_seed42.pt",
+      "size_mb": 299.39,
+      "sha256": "23f7ae666db8e932b1356c6185052a6736093a6c39126cca1b2a7ac753783954",
+      "description": "76.9M Jacobian (2-tier) BAIR 64x64 aux1 act-cond seed 42"
+    },
+    {
+      "hf_path": "checkpoints/bair_77m_act/standard_mrope_2tier_w4_s4000_seed42.pt",
+      "size_mb": 300.5,
+      "sha256": "caea23c3e0360c7f7865360864838b163864848f11b1e61cf419a38b4c997847",
+      "description": "77.2M M-RoPE (2-tier) BAIR 64x64 aux1 act-cond seed 42"
+    },
+    {
+      "hf_path": "checkpoints/bair_77m_act/fox_dekker_2tier_w4_s4000_seed42.pt",
+      "size_mb": 300.01,
+      "sha256": "99ba6cb2fd6d10e8fe1eb0320c34cceed15ccd66eb91725968e9a216f8eceefa",
+      "description": "77.1M FoX (2-tier) BAIR 64x64 aux1 act-cond seed 42"
+    },
+    {
+      "hf_path": "checkpoints/bair_77m_act/cope_frame_2tier_w4_s4000_seed42.pt",
+      "size_mb": 300.09,
+      "sha256": "5c1abb81a0ad038945c9f519c84aaf5a9eeeed5059ba74b029055a238fb78a7e",
+      "description": "77.1M CoPE (2-tier) BAIR 64x64 aux1 act-cond seed 42"
+    },
+    {
+      "hf_path": "tokenizers/bair64_vq8x8_v2048.pt",
+      "size_mb": 267.1,
+      "sha256": "0ac0450fa70848749e2294db80c847ee30cdcc451fb80b597bcf142bcf0059ff",
+      "description": "Frozen LlamaGen VQ-8 (V=2048, 64x64->8x8) fine-tuned strictly on BAIR train aux1_image"
+    },
+    {
+      "hf_path": "eval_data/bair64_test/test_tokens_i16.pt",
+      "size_mb": 0.94,
+      "sha256": "bb5eba40af3ce8112a345b3fcfae3f92440e3b952190419c2589fcc33523b52a",
+      "description": "Tokenized BAIR 256 official test aux1_image clips (bair_vq8x8_v2048)"
+    },
+    {
+      "hf_path": "eval_data/bair64_test/test_actions_f16.pt",
+      "size_mb": 0.06,
+      "sha256": "b93c975f4af5804874a6382406ee678361ae7f2a4686ab693926fc1fd70612b7",
+      "description": "BAIR 256 official test 4-d actions"
+    },
+    {
+      "hf_path": "eval_data/bair64_test/meta.json",
+      "size_mb": 0.0,
+      "sha256": "284fe525320f726e40e859edf341c825088f2e4283a25de1e0aa9d119791a928",
+      "description": "BAIR aux1_image normalization stats & alignment metadata"
+    }
+  ],
+  "missing": []
+}

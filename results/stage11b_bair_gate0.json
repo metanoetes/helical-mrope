@@ -1,0 +1,43 @@
+{
+  "meta": {
+    "n_train_eps": 43264,
+    "n_test_eps": 256,
+    "frames_per_ep": 30,
+    "tokens_per_frame": 64,
+    "action_dim": 4,
+    "action_mean": [
+      1.619320573809091e-05,
+      -1.4259449926612433e-05,
+      0.5008436441421509,
+      0.2499237209558487
+    ],
+    "action_std": [
+      0.04044213891029358,
+      0.040434829890728,
+      1.1185073852539062,
+      0.8290136456489563
+    ],
+    "r_lag0_train": 0.0553,
+    "r_lag1_train": 0.0142,
+    "r_lag0_test": 0.0644,
+    "r_lag1_test": 0.019
+  },
+  "vq_ceiling": {
+    "fvd_i3d_16f": 973.293,
+    "psnr_15pred": 18.978,
+    "ssim11_15pred": 0.6642,
+    "lpips_vgg_15pred": 0.2356,
+    "lpips_alex_15pred": 0.084
+  },
+  "ivideogpt_live_calibration": {
+    "status": "ok",
+    "checkpoint": "thuml/ivideogpt-bair-64-act-cond",
+    "fvd_i3d_k1": 792.983,
+    "fvd_i3d_k10": 765.812,
+    "psnr_best10": 13.061,
+    "ssim11_best10": 0.4927,
+    "lpips_vgg_best10": 0.3558
+  },
+  "elapsed_s": 2537.9,
+  "est_cost_usd": 3.031
+}

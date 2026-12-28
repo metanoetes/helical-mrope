@@ -1,0 +1,49 @@
+{
+  "note": "Exact i3d_torchscript.pt rFVD ceiling audit on all 256 official BAIR test aux1_image clips (frames 0..15), explaining why independent 2D per-frame tokenizers incur temporal quantization shimmer in I3D FVD relative to temporally conditioned ctx_vq.",
+  "ivg_ctx_vq": {
+    "fvd_16f": 61.16,
+    "fvd_1gt15": 62.49,
+    "psnr": 26.263,
+    "ssim": 0.9319,
+    "lpips_vgg": 0.037
+  },
+  "ivg_perframe_16x16": {
+    "fvd_16f": 105.2,
+    "fvd_1gt15": 108.31,
+    "psnr": 29.212,
+    "ssim": 0.9576,
+    "lpips_vgg": 0.0239
+  },
+  "vq8_v2048_selected": {
+    "fvd_16f": 329.81,
+    "fvd_1gt15": 334.13,
+    "psnr": 24.791,
+    "ssim": 0.8914,
+    "lpips_vgg": 0.0642
+  },
+  "vq8_patchgan_decoder_polish_ablation": {
+    "step1000": {
+      "fvd_16f": 380.57,
+      "fvd_1gt15": 390.39,
+      "psnr": 24.011,
+      "ssim": 0.8793,
+      "lpips_vgg": 0.0667
+    },
+    "step2000": {
+      "fvd_16f": 366.73,
+      "fvd_1gt15": 381.15,
+      "psnr": 23.766,
+      "ssim": 0.8774,
+      "lpips_vgg": 0.0663
+    },
+    "step3000": {
+      "fvd_16f": 359.36,
+      "fvd_1gt15": 366.89,
+      "psnr": 23.84,
+      "ssim": 0.8769,
+      "lpips_vgg": 0.0719
+    }
+  },
+  "elapsed_s": 702.6,
+  "est_cost_usd": 0.839
+}

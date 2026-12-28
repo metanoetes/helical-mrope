@@ -89,3 +89,21 @@ def test_stage11_frechet_distance_identity_and_positivity() -> None:
     b = a + 1.5
     assert fd(a, a) < 1e-6
     assert abs(fd(a, b) - 16 * (1.5 ** 2)) < 1e-3
+
+
+def test_bair_vq8_encode_decode_roundtrip():
+    """Verify vendored LlamaGen VQ-8 maps 64x64 RGB frames to 8x8=64 codes in [0, 2048) and decodes back to 64x64."""
+    from helical_mrope.bair_vq import VQ_8
+
+    torch.manual_seed(0)
+    vq = VQ_8(codebook_size=2048, codebook_embed_dim=8, codebook_l2_norm=True, codebook_show_usage=False).eval()
+    x = torch.randn(2, 3, 64, 64)
+    with torch.no_grad():
+        q, _, (_, _, idx) = vq.encode(x)
+        rec = vq.decode_code(idx, shape=(2, 8, 8, 8), channel_first=True)
+    assert q.shape == (2, 8, 8, 8)
+    assert idx.shape == (128,)
+    assert int(idx.min()) >= 0 and int(idx.max()) < 2048
+    assert rec.shape == (2, 3, 64, 64)
+    assert torch.isfinite(rec).all()
+
