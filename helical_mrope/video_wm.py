@@ -251,7 +251,7 @@ class BaselineMRoPEGQA(nn.Module):
         q_flat, k_flat, v_flat = torch.split(self.qkv(x), [self.q_dim, self.kv_dim, self.kv_dim], dim=-1)
         q = self.q_norm(q_flat.reshape(B, T, self.n_heads, self.d_head).transpose(1, 2))
         k = self.k_norm(k_flat.reshape(B, T, self.n_kv_heads, self.d_head).transpose(1, 2))
-        v = v_flat.reshape(B, T, self.n_kv_heads, self.d_head).transpose(1, 2)
+        v = v_flat.reshape(B, T, self.n_kv_heads, self.d_head).transpose(1, 2).contiguous()
 
         t_pos = torch.arange(n_frames, device=device, dtype=torch.float32).repeat_interleave(P)
         h_pos = torch.arange(H_p, device=device, dtype=torch.float32).repeat_interleave(W_p).repeat(n_frames)
@@ -393,7 +393,9 @@ class FoX2TierGQA(nn.Module):
         self.k_dim = n_kv_heads * self.d_qk_content
         self.v_dim = n_kv_heads * d_head
         self.u_dim = self.n_mem_kv
-        self.qkvu = nn.Linear(d_model, self.q_dim + self.k_dim + self.v_dim + self.u_dim, bias=False)
+        # Keep QKV projection separate from tiny u_dim (=2) so QKV output width is 16-aligned (WGMMA & 16B SDPA stride)
+        self.qkv = nn.Linear(d_model, self.q_dim + self.k_dim + self.v_dim, bias=False)
+        self.u_proj = nn.Linear(d_model, self.u_dim, bias=False)
         self.o_proj = nn.Linear(n_heads * d_head, d_model, bias=False)
         self.q_norm = _HeadRMSNorm(self.d_qk_content)
         self.k_norm = _HeadRMSNorm(self.d_qk_content)
@@ -492,11 +494,11 @@ class FoX2TierGQA(nn.Module):
 
     def _project_qkvu(self, x: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         B, T, _ = x.shape
-        q_f, k_f, v_f, u_f = torch.split(self.qkvu(x), [self.q_dim, self.k_dim, self.v_dim, self.u_dim], dim=-1)
+        q_f, k_f, v_f = torch.split(self.qkv(x), [self.q_dim, self.k_dim, self.v_dim], dim=-1)
         q = self.q_norm(q_f.reshape(B, T, self.n_heads, self.d_qk_content).transpose(1, 2))
         k = self.k_norm(k_f.reshape(B, T, self.n_kv_heads, self.d_qk_content).transpose(1, 2))
-        v = v_f.reshape(B, T, self.n_kv_heads, self.d_head).transpose(1, 2)
-        u_forget = u_f.transpose(1, 2)  # (B, n_mem_kv, T)
+        v = v_f.reshape(B, T, self.n_kv_heads, self.d_head).transpose(1, 2).contiguous()
+        u_forget = self.u_proj(x).transpose(1, 2)  # (B, n_mem_kv, T)
         return q, k, v, u_forget
 
     def forward(
@@ -740,7 +742,7 @@ class CoPEFrame2TierGQA(nn.Module):
         q_flat, k_flat, v_flat = torch.split(self.qkv(x), [self.q_dim, self.kv_dim, self.kv_dim], dim=-1)
         q = self.q_norm(q_flat.reshape(B, T, self.n_heads, self.d_head).transpose(1, 2))
         k = self.k_norm(k_flat.reshape(B, T, self.n_kv_heads, self.d_head).transpose(1, 2))
-        v = v_flat.reshape(B, T, self.n_kv_heads, self.d_head).transpose(1, 2)
+        v = v_flat.reshape(B, T, self.n_kv_heads, self.d_head).transpose(1, 2).contiguous()
 
         t_pos = torch.arange(n_frames, device=device, dtype=torch.float32).repeat_interleave(P)
         h_pos = torch.arange(H_p, device=device, dtype=torch.float32).repeat_interleave(W_p).repeat(n_frames)

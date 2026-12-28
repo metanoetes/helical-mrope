@@ -250,3 +250,17 @@ def test_cope_long_horizon_chunking_exact_parity() -> None:
         y_pf, _ = m.prefill_compacted_cache(toks, prompt_frames=F_len, grid_hw=(2, 2), prefill_chunk_frames=12)
         diff = float((y_full[:, -1] - y_pf).abs().max())
         assert diff < 1e-4, f"CoPE F=36 chunked forward vs prefill mismatch: {diff:.3e}"
+
+
+def test_fox_and_cope_bf16_sdpa_16byte_alignment() -> None:
+    """Guard against H100 XID 13 misaligned-address crashes in bf16 FlashAttention/CUTLASS SDPA."""
+    for d_model, n_heads, n_kv_heads, d_head in [(512, 8, 4, 64), (768, 12, 4, 64), (1024, 8, 4, 128)]:
+        fox = FoX2TierGQA(d_model=d_model, n_heads=n_heads, n_kv_heads=n_kv_heads, d_head=d_head).to(torch.bfloat16)
+        assert fox.qkv.out_features % 16 == 0, f"FoX qkv out_features={fox.qkv.out_features} not 16-aligned"
+        x = torch.randn(2, 16, d_model, dtype=torch.bfloat16)
+        with torch.no_grad():
+            q, k, v, _ = fox._project_qkvu(x)
+        assert v.is_contiguous(), "FoX v must be contiguous for 16-byte aligned bf16 SDPA loads"
+        assert (v.stride(-2) * v.element_size()) % 16 == 0
+        cope = CoPEFrame2TierGQA(d_model=d_model, n_heads=n_heads, n_kv_heads=n_kv_heads, d_head=d_head).to(torch.bfloat16)
+        assert cope.qkv.out_features % 16 == 0
