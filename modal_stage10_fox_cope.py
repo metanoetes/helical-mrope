@@ -272,7 +272,7 @@ try:
         .add_local_dir("helical_mrope", remote_path="/root/helical_mrope")
     )
 
-    @app.function(image=train_image, gpu="H100", timeout=7200, scaledown_window=2, volumes={"/vol": vol})
+    @app.function(image=train_image, gpu="H100", timeout=7200, scaledown_window=2, max_inputs=1, volumes={"/vol": vol})
     def train_one_stage10_82m(
         arm: str,
         seed: int,
@@ -282,6 +282,7 @@ try:
         micro_bs: int = 8,
         lr_max: float = 4e-4,
         lr_min: float = 4e-5,
+        force_retrain: bool = False,
     ) -> Dict[str, Any]:
         """Train ONE `(arm, seed)` Stage 10 `82M` model under exact Stage 8B-v2 (act-cond) or Stage 8C (uncond) protocol."""
         import sys
@@ -296,6 +297,7 @@ try:
 
         t0 = time.time()
         device = torch.device("cuda")
+        torch._dynamo.reset()
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
         torch.set_float32_matmul_precision("high")
@@ -419,7 +421,7 @@ try:
             return round(float((p * (lp_ref - lp_q)).sum(dim=-1).mean().item()), 6)
 
         reused_ok = False
-        if ckpt_path.exists():
+        if (not force_retrain) and ckpt_path.exists():
             ck = torch.load(ckpt_path, map_location=device, weights_only=False)
             bv_ck = float(ck.get("best_val", 0.0))
             if math.isfinite(bv_ck) and bv_ck < 100.0 and all(bool(torch.isfinite(v).all().item()) for v in ck["model"].values()):
@@ -516,7 +518,7 @@ try:
                         best_step = step
                         best_sd = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
                     if step in (250, 500) or step % 500 == 0 or step == steps:
-                        print(f"[Stage10] {arm} s={seed} step {step}/{steps} val={val_ov:.4f} best={best_val:.4f}@{best_step} ({time.time()-t_tr0:.1f}s)", flush=True)
+                        print(f"[Stage10] {arm} s={seed} step {step}/{steps} val={val_ov:.4f} best={best_val:.4f}@{best_step} nan_skips={n_skipped} ({time.time()-t_tr0:.1f}s)", flush=True)
 
             train_s = time.time() - t_tr0
             if best_sd is not None:
@@ -1054,6 +1056,37 @@ try:
         print(f"[Stage 10 Part B] Completed all {len(res_all)} runs and committed {out_vol} (est=${tot_usd:.3f})", flush=True)
         return payload
 
+    @app.function(image=train_image, timeout=7200, scaledown_window=2, volumes={"/vol": vol})
+    def run_part_b_cope_fix_orchestrator() -> Dict[str, Any]:
+        """Sleep-proof fresh-container retry for ONLY the 2 container-reuse-contaminated CoPE act-cond seeds (101, 202)."""
+        vol.reload()
+        jobs = [
+            ("cope_frame_2tier_w4", 101, True, 3000, 32, 8, 4e-4, 4e-5, True),
+            ("cope_frame_2tier_w4", 202, True, 3000, 32, 8, 4e-4, 4e-5, True),
+        ]
+        print("[Stage 10 Part B CoPE Fix] Launching 2 isolated fresh-container H100 runs (s=101, 202)...", flush=True)
+        fixed_runs = list(train_one_stage10_82m.starmap(jobs))
+        out_vol = Path("/vol/droid_wm_82m_act_v2/stage10b_fox_cope_3seed.json")
+        vol.reload()
+        prev = json.loads(out_vol.read_text()) if out_vol.exists() else {"part": "B_3seed_closure", "second_arm": "cope_frame_2tier_w4", "runs": []}
+        kept = [r for r in prev.get("runs", []) if not (r["arm"] == "cope_frame_2tier_w4" and r["action_cond"] and r["seed"] in (101, 202))]
+        quarantined = [r for r in prev.get("runs", []) if (r["arm"] == "cope_frame_2tier_w4" and r["action_cond"] and r["seed"] in (101, 202))]
+        merged_runs = kept + fixed_runs
+        tot_usd = round(sum(r["est_cost_usd"] for r in merged_runs), 3)
+        fix_usd = round(sum(r["est_cost_usd"] for r in fixed_runs), 3)
+        payload = {
+            "part": "B_3seed_closure",
+            "second_arm": "cope_frame_2tier_w4",
+            "runs": merged_runs,
+            "total_est_cost_usd": tot_usd,
+            "cope_fresh_retry_est_cost_usd": fix_usd,
+            "quarantined_container_reuse_runs": quarantined,
+        }
+        out_vol.write_text(json.dumps(payload, indent=2))
+        vol.commit()
+        print(f"[Stage 10 Part B CoPE Fix] Merged cleanly and committed {out_vol} (retry_est=${fix_usd:.3f})", flush=True)
+        return payload
+
     @app.local_entrypoint()
     def modal_main(part: str = "a", second_arm: str = "ema_fox_2tier_w4") -> None:
         out_dir = Path("results")
@@ -1077,8 +1110,13 @@ try:
             out_p = out_dir / "stage10b_fox_cope_3seed.json"
             out_p.write_text(json.dumps(payload, indent=2))
             print(f"[Stage 10 Part B] Saved {out_p} (total_est_cost_usd=${payload['total_est_cost_usd']:.3f})", flush=True)
+        elif part.lower() == "b-cope-fix":
+            payload = run_part_b_cope_fix_orchestrator.remote()
+            out_p = out_dir / "stage10b_fox_cope_3seed.json"
+            out_p.write_text(json.dumps(payload, indent=2))
+            print(f"[Stage 10 Part B CoPE Fix] Saved {out_p} (retry_est=${payload['cope_fresh_retry_est_cost_usd']:.3f})", flush=True)
         else:
-            raise ValueError(f"Expected --part a, a-rollouts, or b, got {part!r}")
+            raise ValueError(f"Expected --part a, a-rollouts, b, or b-cope-fix, got {part!r}")
 except ImportError:
     pass
 
