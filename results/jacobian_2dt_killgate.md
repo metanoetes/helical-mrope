@@ -1,5 +1,7 @@
 # Jacobian-Weighted Helical M-RoPE `2D+T` Local Kill-Gate Results (`JACOBIAN_MROPE_2DT_v1`)
 
+> **Cold-Start Resolution Notice (Read Before Interpreting `JG1`/`JG2` Below):** The tables below record the initial pre-registered `bw = 0` (`\beta = 1.0, \varepsilon = 10^{-4}` from step 1) run, in which `2/3` Jacobian seeds stalled at the pre-grokking plateau (`JG1`/`JG2` **FAIL**; `temporal_fox` scored `0.950` ID while un-annealed Jacobian scored `0.434`). Immediately after this diagnostic failure, the root cause (step-1 `-9.21`-nat key suppression starving induction-head formation) was isolated and fixed via pole-free log-linear annealing (`\varepsilon: 50.0 \to 10^{-4}`; full per-seed results in [`jacobian_2dt_warmup_diag.md`](jacobian_2dt_warmup_diag.md) and [`jacobian_2dt_eps50_anneal.json`](jacobian_2dt_eps50_anneal.json)): `jacobian_helical_frame_qk` then converged on **`3/3` seeds** and beat `temporal_fox` across every split (`0.990/0.995` ID, `0.992/0.991` `F64`, `0.988/0.992` `F128`, **`0.987 ± 0.023` `Stale-100×`** vs. `temporal_fox` `0.292`, **`0.985/0.994` `Hold-200×`** vs. `temporal_fox` `0.586/0.327`, and `0.039`-nat eviction logit shift at `9.6%` KV retention). The original `bw = 0` tables below are preserved verbatim for pre-registration transparency.
+
 ## 1A. `visual_kv_overwrite` — Balanced ID & OOD (3-Seed Mean ± Std, `n_eval = 512`/split)
 
 | Arm | Params | Spatial LastFrame | ID `F16` Over / Untouch | OOD `4×` `F64` Over / Untouch | OOD `8×` `F128` Over / Untouch | OOD `U=12` `F64` Over / Untouch | L0 Clock `F16→Skew107` |
