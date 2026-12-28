@@ -650,7 +650,7 @@ try:
         vol.commit()
         return rec_out
 
-    @app.function(image=eval_image, gpu="H100", timeout=3600, scaledown_window=2, volumes={"/vol": vol})
+    @app.function(image=eval_image, gpu="H100", memory=16384, timeout=3600, scaledown_window=2, volumes={"/vol": vol})
     def eval_stage10a_rollouts(steps: int = 3000) -> Dict[str, Any]:
         """Exact Stage 9D-1 rollout suite (`5 fps 3.2s Pause64 n=32` + `n=128 K=1` Pareto) on the 3 Stage 10 arms."""
         import gc
@@ -805,6 +805,10 @@ try:
         gt_p64_rgb = _decode(p64_tok[:, 76 * 64 :].view(32, 16, 64))
         gt_p64_prev = _decode(p64_tok[:, 75 * 64 : 76 * 64].view(32, 1, 64))
         gt_p64_r2p1d, _ = _extract_3d_feats(gt_p64_rgb)
+        # Free large host tensors before rollout loop to keep container RAM headroom high
+        del all_tokens, all_states, ref128_tok, ref128_rgb, cand_toks, cand_mid, f5_40_tok, f5_40_sts, p64_sts
+        gc.collect()
+        print("[Stage10A Rollouts] Pre-decoded GT & ref features cleanly; starting per-arm eval...", flush=True)
 
         def _score_reexp(gen_t: torch.Tensor) -> Dict[str, Any]:
             pred_rgb = _decode(gen_t)
@@ -860,6 +864,7 @@ try:
                 res["fvd_r3d18"] = round(_frechet_distance(f2, rf2), 3)
             if rd is not None:
                 res["dino_app_mmd2_x1e3"] = round(_unbiased_rbf_mmd2(_extract_dino(pred_rgb), rd) * 1000.0, 4)
+            del pred_rgb, sq
             return res
 
         def _bench_systems(m: VideoWorldModel, ev_thr: Optional[float] = None) -> Dict[str, Any]:
@@ -899,11 +904,42 @@ try:
                 "kv_retention_frac": round(float(st_b["kv_retention_frac"]), 4),
             }
 
-        out_reexp: Dict[str, Any] = {}
-        out_n128: Dict[str, Any] = {}
-        out_p64: Dict[str, Any] = {}
-        out_sys: Dict[str, Any] = {}
+        roll_cache_p = ckpt_dir / f"stage10a_rollouts_s{steps}.json"
+        if roll_cache_p.exists():
+            prev = json.loads(roll_cache_p.read_text())
+            out_reexp: Dict[str, Any] = dict(prev.get("reexp_n32_oral_fig1", {}))
+            out_n128: Dict[str, Any] = dict(prev.get("n128_T085", {}))
+            out_p64: Dict[str, Any] = dict(prev.get("pause64_5fps_3p2s_T085", {}))
+            out_sys: Dict[str, Any] = dict(prev.get("systems_bench_b1_pf112_gf16", {}))
+        else:
+            out_reexp, out_n128, out_p64, out_sys = {}, {}, {}, {}
+
+        def _flush_roll_cache() -> Dict[str, Any]:
+            cached_tr = []
+            for a_i in STAGE10_ARMS:
+                ep_i = ckpt_dir / f"{a_i}_82m_act_s{steps}_seed42_eval.json"
+                if ep_i.exists():
+                    cached_tr.append(json.loads(ep_i.read_text()))
+            el = time.time() - t0
+            pl = {
+                "reexp_n32_oral_fig1": out_reexp,
+                "n128_T085": out_n128,
+                "pause64_5fps_3p2s_T085": out_p64,
+                "systems_bench_b1_pf112_gf16": out_sys,
+                "cached_train_runs": cached_tr,
+                "elapsed_s": round(el, 1),
+                "est_cost_usd": round(el * H100_RATE_PER_HR / 3600.0, 3),
+            }
+            roll_cache_p.write_text(json.dumps(pl, indent=2))
+            vol.commit()
+            return pl
+
         for arm in STAGE10_ARMS:
+            if arm in out_p64 and arm in out_n128 and arm in out_reexp and arm in out_sys:
+                print(f"[Stage10A Rollouts] Reusing cached rollout results for {arm}", flush=True)
+                continue
+            t_arm = time.time()
+            print(f"[Stage10A Rollouts] Evaluating {arm}...", flush=True)
             sd = torch.load(ckpt_dir / f"{arm}_82m_act_s{steps}_seed42.pt", map_location="cpu", weights_only=False)["model"]
             dff = VideoWorldModel.infer_dff_from_state_dict(sd)
             m = VideoWorldModel(
@@ -967,13 +1003,21 @@ try:
             sc_p64["fisher_p_exact_vs_jac0"] = round(_fisher_exact_2x2(0, 32, sc_p64["exact_freeze_cnt"], 32 - sc_p64["exact_freeze_cnt"]), 6)
             sc_p64["fisher_p_near_vs_jac1"] = round(_fisher_exact_2x2(1, 31, sc_p64["near_freeze_cnt"], 32 - sc_p64["near_freeze_cnt"]), 6)
             out_p64[arm] = sc_p64
+            print(
+                f"  [OK {arm:22s}] ReExp={out_reexp[arm]['psnr']:.2f} (Patch={out_reexp[arm]['psnr_reexp_patch']:.2f}) | "
+                f"n128 FVD={out_n128[arm]['fvd_r2plus1d18']:.1f} AppMMD={out_n128[arm]['dino_app_mmd2_x1e3']:.2f} | "
+                f"P64 FVD={sc_p64['fvd_r2plus1d18']:.1f} frz={sc_p64['exact_freeze_cnt']}/{sc_p64['near_freeze_cnt']} | "
+                f"sys={out_sys[arm]['decode_ms_per_frame']:.1f}ms/f ({time.time()-t_arm:.1f}s)",
+                flush=True,
+            )
+            _flush_roll_cache()
             del m
             gc.collect()
             torch.cuda.empty_cache()
 
         # Matched Gate F4 systems reference on cached Stage 8B `jacobian_helical_2tier_w4` (dense & tau=0.05)
         jac_ckpt = ckpt_dir / f"jacobian_helical_2tier_w4_82m_act_s{steps}_seed42.pt"
-        if jac_ckpt.exists():
+        if jac_ckpt.exists() and ("jacobian_helical_2tier_w4_evict_tau005" not in out_sys):
             sd_j = torch.load(jac_ckpt, map_location="cpu", weights_only=False)["model"]
             m_j = VideoWorldModel(
                 arm="jacobian_helical_2tier_w4", vocab_size=8192, n_layers=12, d_model=768, n_heads=12, n_kv_heads=4,
@@ -985,28 +1029,26 @@ try:
             m_j = m_j.to(device=device, dtype=torch.bfloat16).eval()
             out_sys["jacobian_helical_2tier_w4_dense"] = _bench_systems(m_j, ev_thr=None)
             out_sys["jacobian_helical_2tier_w4_evict_tau005"] = _bench_systems(m_j, ev_thr=0.05)
+            print(f"  [OK jacobian_2tier sys] dense={out_sys['jacobian_helical_2tier_w4_dense']} | evict={out_sys['jacobian_helical_2tier_w4_evict_tau005']}", flush=True)
             del m_j
             gc.collect()
             torch.cuda.empty_cache()
 
-        elapsed_s = time.time() - t0
-        return {
-            "reexp_n32_oral_fig1": out_reexp,
-            "n128_T085": out_n128,
-            "pause64_5fps_3p2s_T085": out_p64,
-            "systems_bench_b1_pf112_gf16": out_sys,
-            "elapsed_s": round(elapsed_s, 1),
-            "est_cost_usd": round(elapsed_s * H100_RATE_PER_HR / 3600.0, 3),
-        }
+        return _flush_roll_cache()
 
     @app.local_entrypoint()
     def modal_main(part: str = "a", second_arm: str = "ema_fox_2tier_w4") -> None:
         out_dir = Path("results")
         out_dir.mkdir(exist_ok=True)
-        if part.lower() == "a":
-            jobs = [(arm, 42, True, 3000) for arm in STAGE10_ARMS]
-            train_res = list(train_one_stage10_82m.starmap(jobs))
-            roll_res = eval_stage10a_rollouts.remote(steps=3000)
+        if part.lower() in ("a", "a-rollouts"):
+            if part.lower() == "a":
+                jobs = [(arm, 42, True, 3000) for arm in STAGE10_ARMS]
+                train_res = list(train_one_stage10_82m.starmap(jobs))
+                roll_res = eval_stage10a_rollouts.remote(steps=3000)
+                roll_res.pop("cached_train_runs", None)
+            else:
+                roll_res = eval_stage10a_rollouts.remote(steps=3000)
+                train_res = roll_res.pop("cached_train_runs", [])
             tot_usd = round(sum(r["est_cost_usd"] for r in train_res) + roll_res["est_cost_usd"], 3)
             payload = {"part": "A_seed42_poc", "train_runs": train_res, "rollouts": roll_res, "total_est_cost_usd": tot_usd}
             out_p = out_dir / "stage10a_fox_cope_seed42.json"

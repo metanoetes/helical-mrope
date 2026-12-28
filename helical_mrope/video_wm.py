@@ -2177,7 +2177,7 @@ class VideoWorldModel(nn.Module):
                     q_flat, k_flat, v_flat = torch.split(attn.qkv(h_in), [attn.q_dim, attn.kv_dim, attn.kv_dim], dim=-1)
                     q = attn.q_norm(q_flat.reshape(B, T_c, attn.n_heads, attn.d_head).transpose(1, 2))
                     k = attn.k_norm(k_flat.reshape(B, T_c, attn.n_kv_heads, attn.d_head).transpose(1, 2))
-                    v = v_flat.reshape(B, T_c, attn.n_kv_heads, attn.d_head).transpose(1, 2)
+                    v = v_flat.reshape(B, T_c, attn.n_kv_heads, attn.d_head).transpose(1, 2).contiguous()
 
                     if attn._yarn_t_scale > 1.0 and attn.ruler_window_tuple is not None:
                         n_mem = int(st["n_mem_kv"])
@@ -2435,7 +2435,7 @@ class VideoWorldModel(nn.Module):
                     q_flat, k_flat, v_flat = torch.split(attn.qkv(h_in), [attn.q_dim, attn.kv_dim, attn.kv_dim], dim=-1)
                     q = attn.q_norm(q_flat.reshape(B, T_c, attn.n_heads, attn.d_head).transpose(1, 2))
                     k = attn.k_norm(k_flat.reshape(B, T_c, attn.n_kv_heads, attn.d_head).transpose(1, 2))
-                    v = v_flat.reshape(B, T_c, attn.n_kv_heads, attn.d_head).transpose(1, 2)
+                    v = v_flat.reshape(B, T_c, attn.n_kv_heads, attn.d_head).transpose(1, 2).contiguous()
                     n_mem = int(st["n_mem_kv"])
                     cos_m, sin_m = attn._compute_cos_sin(t_pos, h_pos, w_pos, disable_t=True)
                     cos_r, sin_r = attn._compute_cos_sin(t_pos, h_pos, w_pos, disable_t=False)
