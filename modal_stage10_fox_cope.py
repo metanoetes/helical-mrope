@@ -1036,6 +1036,24 @@ try:
 
         return _flush_roll_cache()
 
+    @app.function(image=train_image, timeout=7200, scaledown_window=2, volumes={"/vol": vol})
+    def run_part_b_orchestrator(second_arm: str = "cope_frame_2tier_w4") -> Dict[str, Any]:
+        """Sleep-proof remote orchestrator for Part B (runs all 10 H100 jobs on Modal even if local client disconnects)."""
+        assert second_arm in ("ema_fox_2tier_w4", "cope_frame_2tier_w4")
+        arms_b = ("fox_dekker_2tier_w4", second_arm)
+        jobs_uncond = [(arm, s, False, 2100) for arm in arms_b for s in (42, 101, 202)]
+        jobs_act = [(arm, s, True, 3000) for arm in arms_b for s in (101, 202)]
+        print(f"[Stage 10 Part B] Launching {len(jobs_uncond) + len(jobs_act)} H100 runs for {arms_b}...", flush=True)
+        res_all = list(train_one_stage10_82m.starmap(jobs_uncond + jobs_act))
+        tot_usd = round(sum(r["est_cost_usd"] for r in res_all), 3)
+        payload = {"part": "B_3seed_closure", "second_arm": second_arm, "runs": res_all, "total_est_cost_usd": tot_usd}
+        out_vol = Path("/vol/droid_wm_82m_act_v2/stage10b_fox_cope_3seed.json")
+        out_vol.parent.mkdir(parents=True, exist_ok=True)
+        out_vol.write_text(json.dumps(payload, indent=2))
+        vol.commit()
+        print(f"[Stage 10 Part B] Completed all {len(res_all)} runs and committed {out_vol} (est=${tot_usd:.3f})", flush=True)
+        return payload
+
     @app.local_entrypoint()
     def modal_main(part: str = "a", second_arm: str = "ema_fox_2tier_w4") -> None:
         out_dir = Path("results")
@@ -1055,18 +1073,12 @@ try:
             out_p.write_text(json.dumps(payload, indent=2))
             print(f"[Stage 10 Part A] Saved {out_p} (total_est_cost_usd=${tot_usd:.3f})", flush=True)
         elif part.lower() == "b":
-            assert second_arm in ("ema_fox_2tier_w4", "cope_frame_2tier_w4")
-            arms_b = ("fox_dekker_2tier_w4", second_arm)
-            jobs_uncond = [(arm, s, False, 2100) for arm in arms_b for s in (42, 101, 202)]
-            jobs_act = [(arm, s, True, 3000) for arm in arms_b for s in (101, 202)]
-            res_all = list(train_one_stage10_82m.starmap(jobs_uncond + jobs_act))
-            tot_usd = round(sum(r["est_cost_usd"] for r in res_all), 3)
-            payload = {"part": "B_3seed_closure", "second_arm": second_arm, "runs": res_all, "total_est_cost_usd": tot_usd}
+            payload = run_part_b_orchestrator.remote(second_arm=second_arm)
             out_p = out_dir / "stage10b_fox_cope_3seed.json"
             out_p.write_text(json.dumps(payload, indent=2))
-            print(f"[Stage 10 Part B] Saved {out_p} (total_est_cost_usd=${tot_usd:.3f})", flush=True)
+            print(f"[Stage 10 Part B] Saved {out_p} (total_est_cost_usd=${payload['total_est_cost_usd']:.3f})", flush=True)
         else:
-            raise ValueError(f"Expected --part a or --part b, got {part!r}")
+            raise ValueError(f"Expected --part a, a-rollouts, or b, got {part!r}")
 except ImportError:
     pass
 
