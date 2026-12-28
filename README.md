@@ -1,7 +1,8 @@
 # Helical M-RoPE: Proper-Time Transport & Physical KV Eviction for Causal Video World Models
 
 **Author:** Peter Wei (`peterwei.org`)  
-**Paper & Artifacts:** [`PAPER.md`](PAPER.md) · [`paper/main.tex`](paper/main.tex) · [`paper/helical_mrope.pdf`](paper/helical_mrope.pdf) · [`FINAL_PAPER_SUMMARY.md`](FINAL_PAPER_SUMMARY.md)
+**Paper & Artifacts:** [`PAPER.md`](PAPER.md) · [`paper/main.tex`](paper/main.tex) · [`paper/helical_mrope.pdf`](paper/helical_mrope.pdf) · [`FINAL_PAPER_SUMMARY.md`](FINAL_PAPER_SUMMARY.md)  
+**Companion Papers:** Paper 1A [`state-gated-rope`](https://github.com/metanoetes/state-gated-rope) (1D Abelian $SO(2)$ & TPU JAX/Pallas scaling) · Paper 2 [`gauge-rope`](https://github.com/metanoetes/gauge-rope) (Non-Abelian Graded-Fiber $SO(3)\oplus 1$, `v1.1`)
 
 Causal video Transformers (`M-RoPE`, `VideoRoPE`, `HoPE`) advance temporal phase by wall-clock frame index $t$, causing rotary phase drift, closed-loop visual collapse, and post-pause freezing under variable frame rates (`3×–4×` FPS), idle pauses (`Pause64`), and long-horizon rollouts (`5×–6×` training length). Fixed-window truncation (`StreamingLLM` / `Sink+W`) stabilizes short horizons only by amputating long-range memory.
 
