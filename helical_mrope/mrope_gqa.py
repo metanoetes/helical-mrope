@@ -478,6 +478,7 @@ class HelicalMRoPEGQA(nn.Module):
         jacobian_beta_mode: str = "fixed",
         ar_raster_causal: bool = False,
         vault_t_nope: bool = False,
+        mem_t_nope: bool = False,
         multiscale_jacobian_group: Optional[int] = None,
     ) -> None:
         super().__init__()
@@ -523,6 +524,7 @@ class HelicalMRoPEGQA(nn.Module):
         self.init_jacobian_beta = float(init_jacobian_beta)
         self.ar_raster_causal = bool(ar_raster_causal)
         self.vault_t_nope = bool(vault_t_nope)
+        self.mem_t_nope = bool(mem_t_nope)
         if multiscale_jacobian_group is not None:
             mg = int(multiscale_jacobian_group)
             if not (0 <= mg < n_kv_heads):
@@ -574,7 +576,16 @@ class HelicalMRoPEGQA(nn.Module):
         concat_order = torch.cat([t_idx, h_idx, w_idx], dim=0)
         self.register_buffer("mrope_inv_perm", torch.argsort(concat_order), persistent=False)
         vt_mask = torch.ones((1, n_kv_heads, 1), dtype=torch.float32)
-        if self.vault_t_nope:
+        if self.mem_t_nope:
+            n_rul_init = (
+                len(ruler_window_frames)
+                if isinstance(ruler_window_frames, (tuple, list))
+                else (1 if ruler_window_frames is not None else 0)
+            )
+            n_mem_init = max(0, n_kv_heads - n_rul_init)
+            if n_mem_init > 0:
+                vt_mask[0, :n_mem_init, 0] = 0.0
+        elif self.vault_t_nope:
             vt_mask[0, 0, 0] = 0.0
         self.register_buffer("vault_t_mask", vt_mask, persistent=False)
         # Zero-recompile fp32 buffer for log-linear Jacobian epsilon annealing under torch.compile
@@ -889,7 +900,7 @@ class HelicalMRoPEGQA(nn.Module):
         instead of redundantly across `B * H_kv`!
         """
         B, Hk, T = clock_t.shape
-        ct = clock_t * self.vault_t_mask if self.vault_t_nope else clock_t
+        ct = clock_t * self.vault_t_mask if (self.vault_t_nope or self.mem_t_nope) else clock_t
         freq_t = self.inv_freq_content.index_select(0, self.t_pair_idx).view(1, 1, 1, -1)
         freq_h = self.inv_freq_content.index_select(0, self.h_pair_idx).view(1, 1, 1, -1)
         freq_w = self.inv_freq_content.index_select(0, self.w_pair_idx).view(1, 1, 1, -1)

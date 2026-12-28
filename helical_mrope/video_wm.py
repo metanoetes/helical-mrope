@@ -16,6 +16,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .mrope_gqa import (
+    DEKKER_CONSTANTS,
     HAS_FLEX_ATTENTION,
     USE_FLEX_ATTENTION,
     HelicalMRoPEGQA,
@@ -41,6 +42,9 @@ VIDEO_WM_ARMS: Tuple[str, ...] = (
     "naive_helical_mean_rot",
     "jacobian_helical_2tier_w4",
     "standard_mrope_2tier_w4",
+    "fox_dekker_2tier_w4",
+    "ema_fox_2tier_w4",
+    "cope_frame_2tier_w4",
 )
 
 
@@ -342,6 +346,518 @@ class BaselineMRoPEGQA(nn.Module):
         return out, diag
 
 
+class FoX2TierGQA(nn.Module):
+    """Authentic Forgetting Transformer (Lin et al., ICLR 2025) lifted to 2-tier 2D+T video (`fox_dekker_2tier_w4`).
+
+    - Archive KV groups (`hk = 0..n_mem-1`): intact 2D `(H, W)` spatial M-RoPE (`T`-RoPE disabled),
+      per-token linear forget gate `f_{t,k} = softplus(-(w_k^T x_t + b_k)) >= 0`, cumulative log-decay
+      `F_{m,k} = sum_{t<=m} f_{t,k}` packed exact into 4 Dekker double-bf16 channels (`60+4` / `124+4`)
+      inside unmodified FlashAttention (zero custom kernels, write-once KV cache, `0.000000` leak).
+    - Local ruler KV groups (`hk = n_mem..H_kv-1`, `(W=4, W=2)`): identical wall-clock `(T, H, W)` M-RoPE
+      + fused `FlexAttention` sliding windows (`0.0` Dekker decay).
+    """
+
+    def __init__(
+        self,
+        d_model: int,
+        n_heads: int,
+        n_kv_heads: int,
+        d_head: int = 64,
+        mrope_section: Optional[Tuple[int, int, int]] = None,
+        rope_base: float = 10_000.0,
+        ruler_window_frames: Tuple[int, ...] = (4, 2),
+    ) -> None:
+        super().__init__()
+        if d_head not in DEKKER_CONSTANTS:
+            raise ValueError(f"Unsupported d_head={d_head} for FoX2TierGQA")
+        if mrope_section is None:
+            mrope_section = (6, 12, 12) if d_head == 64 else (22, 20, 20)
+        self.d_model = d_model
+        self.n_heads = n_heads
+        self.n_kv_heads = n_kv_heads
+        self.gqa_groups = n_heads // n_kv_heads
+        self.d_head = d_head
+        self.d_qk_content = d_head - 4
+        self.n_pairs_content = self.d_qk_content // 2
+        assert sum(mrope_section) == self.n_pairs_content
+        self.mrope_section = mrope_section
+        self.rope_base = float(rope_base)
+        self.ruler_window_tuple: Tuple[int, ...] = tuple(int(w) for w in ruler_window_frames)
+        self.n_ruler_groups = len(self.ruler_window_tuple)
+        self.n_mem_kv = n_kv_heads - self.n_ruler_groups
+        assert self.n_mem_kv >= 1, f"FoX2TierGQA requires >=1 archive KV group, got n_kv={n_kv_heads}, rulers={ruler_window_frames}"
+
+        self.s_bf16, self.z_scale, self.q_scale = DEKKER_CONSTANTS[d_head]
+
+        self.q_dim = n_heads * self.d_qk_content
+        self.k_dim = n_kv_heads * self.d_qk_content
+        self.v_dim = n_kv_heads * d_head
+        self.u_dim = self.n_mem_kv
+        self.qkvu = nn.Linear(d_model, self.q_dim + self.k_dim + self.v_dim + self.u_dim, bias=False)
+        self.o_proj = nn.Linear(n_heads * d_head, d_model, bias=False)
+        self.q_norm = _HeadRMSNorm(self.d_qk_content)
+        self.k_norm = _HeadRMSNorm(self.d_qk_content)
+
+        # Lin et al. (ICLR 2025) multi-timescale forget-gate bias init calibrated to 24-144f (P=64 tok/f):
+        # initial per-token f_0 in [0.0005, 0.005] -> [0.032, 0.32] nats/frame across archive groups.
+        init_f = (
+            torch.logspace(math.log10(0.0005), math.log10(0.005), steps=self.n_mem_kv, dtype=torch.float32)
+            if self.n_mem_kv > 1
+            else torch.tensor([0.0015], dtype=torch.float32)
+        )
+        self.forget_bias = nn.Parameter(-torch.log(torch.expm1(init_f)))
+
+        inv_freq_content = 1.0 / (
+            rope_base ** (torch.arange(0, self.n_pairs_content, dtype=torch.float32) / float(self.n_pairs_content))
+        )
+        t_idx, h_idx, w_idx = build_mrope_axis_indices(mrope_section, interleaved=True)
+        self.register_buffer("inv_freq_content", inv_freq_content, persistent=False)
+        self.register_buffer("t_pair_idx", t_idx, persistent=False)
+        self.register_buffer("h_pair_idx", h_idx, persistent=False)
+        self.register_buffer("w_pair_idx", w_idx, persistent=False)
+        concat_order = torch.cat([t_idx, h_idx, w_idx], dim=0)
+        self.register_buffer("mrope_inv_perm", torch.argsort(concat_order), persistent=False)
+        # Disable temporal T-RoPE on archive groups (0..n_mem_kv-1); keep full wall-clock T-RoPE on local rulers
+        t_mask = torch.ones((1, n_kv_heads, 1), dtype=torch.float32)
+        t_mask[0, : self.n_mem_kv, 0] = 0.0
+        self.register_buffer("t_rope_mask", t_mask, persistent=False)
+
+    def _apply(self, fn):
+        super()._apply(fn)
+        self.inv_freq_content = self.inv_freq_content.float()
+        self.t_rope_mask = self.t_rope_mask.float()
+        return self
+
+    def _assemble_dekker_qk(
+        self,
+        q_raw: torch.Tensor,
+        k_raw: torch.Tensor,
+        f_cum_mem: torch.Tensor,
+        t_pos: torch.Tensor,
+        h_pos: torch.Tensor,
+        w_pos: torch.Tensor,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        B, T = q_raw.shape[0], q_raw.shape[2]
+        dtype = q_raw.dtype
+        Hk = self.n_kv_heads
+        G = self.gqa_groups
+
+        t_kv = t_pos.float().view(1, 1, T).expand(B, Hk, T) * self.t_rope_mask
+        freq_t = self.inv_freq_content.index_select(0, self.t_pair_idx).view(1, 1, 1, -1)
+        freq_h = self.inv_freq_content.index_select(0, self.h_pair_idx).view(1, 1, 1, -1)
+        freq_w = self.inv_freq_content.index_select(0, self.w_pair_idx).view(1, 1, 1, -1)
+        ang_t = t_kv.unsqueeze(-1) * freq_t
+        ang_h = h_pos.float().view(1, 1, T, 1) * freq_h
+        ang_w = w_pos.float().view(1, 1, T, 1) * freq_w
+        cos_kv = torch.cat(
+            [torch.cos(ang_t), torch.cos(ang_h).expand(B, Hk, T, -1), torch.cos(ang_w).expand(B, Hk, T, -1)], dim=-1
+        ).index_select(-1, self.mrope_inv_perm)
+        sin_kv = torch.cat(
+            [torch.sin(ang_t), torch.sin(ang_h).expand(B, Hk, T, -1), torch.sin(ang_w).expand(B, Hk, T, -1)], dim=-1
+        ).index_select(-1, self.mrope_inv_perm)
+
+        q_rot = (
+            _apply_rotary_interleaved(
+                q_raw.view(B, Hk, G, T, self.d_qk_content),
+                cos_kv.unsqueeze(2),
+                sin_kv.unsqueeze(2),
+            ).reshape(B, self.n_heads, T, self.d_qk_content)
+            * self.q_scale
+        )
+        k_rot = _apply_rotary_interleaved(k_raw, cos_kv, sin_kv)
+
+        # Pad zero decay on local ruler groups so all groups share uniform d_head=64/128 Dekker geometry
+        z_mem = f_cum_mem.float() * self.z_scale  # (B, n_mem_kv, T)
+        if self.n_ruler_groups > 0:
+            z_rul = torch.zeros((B, self.n_ruler_groups, T), device=z_mem.device, dtype=torch.float32)
+            z_full = torch.cat([z_mem, z_rul], dim=1)
+        else:
+            z_full = z_mem
+
+        if dtype == torch.bfloat16:
+            z_det = z_full.detach()
+            z_hi_val = z_det.to(torch.bfloat16)
+            z_lo = (z_det - z_hi_val.float()).to(torch.bfloat16)
+            z_hi = (z_hi_val.float() + (z_full - z_det)).to(torch.bfloat16)
+        else:
+            z_hi = z_full.to(dtype)
+            z_lo = (z_full.detach() - z_hi.detach().float()).to(dtype)
+
+        s_const = torch.full_like(z_hi, self.s_bf16)
+        k_dek = torch.stack([s_const, z_hi, s_const, z_lo], dim=-1)
+        q_dek_kv = torch.stack([-z_hi, s_const, -z_lo, s_const], dim=-1)
+        q_dek = q_dek_kv.unsqueeze(2).expand(B, Hk, G, T, 4).reshape(B, self.n_heads, T, 4)
+
+        return torch.cat([q_rot, q_dek], dim=-1), torch.cat([k_rot, k_dek], dim=-1)
+
+    def _project_qkvu(self, x: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        B, T, _ = x.shape
+        q_f, k_f, v_f, u_f = torch.split(self.qkvu(x), [self.q_dim, self.k_dim, self.v_dim, self.u_dim], dim=-1)
+        q = self.q_norm(q_f.reshape(B, T, self.n_heads, self.d_qk_content).transpose(1, 2))
+        k = self.k_norm(k_f.reshape(B, T, self.n_kv_heads, self.d_qk_content).transpose(1, 2))
+        v = v_f.reshape(B, T, self.n_kv_heads, self.d_head).transpose(1, 2)
+        u_forget = u_f.transpose(1, 2)  # (B, n_mem_kv, T)
+        return q, k, v, u_forget
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        n_frames: int,
+        grid_hw: Tuple[int, int] = (8, 8),
+        return_diagnostics: bool = False,
+        sliding_window_frames: Optional[int] = None,
+        sink_window_frames: Optional[Tuple[int, int]] = None,
+        evict_gate_threshold: Optional[float] = None,
+        evict_protect_recent_frames: int = 0,
+    ) -> Tuple[torch.Tensor, Optional[Dict[str, torch.Tensor]]]:
+        B, T, _ = x.shape
+        H_p, W_p = grid_hw
+        P = H_p * W_p
+        assert T == n_frames * P, f"Expected T={n_frames*P}, got {T}"
+        device = x.device
+        G = self.gqa_groups
+
+        q_raw, k_raw, v, u_forget = self._project_qkvu(x)
+        # Authentic FoX log-forget gate: f_{t,k} = -log sigmoid(w_k^T x_t + b_k) = softplus(-(w_k^T x_t + b_k)) >= 0
+        f_tok = F.softplus(-(u_forget.float() + self.forget_bias.float().view(1, self.n_mem_kv, 1)))
+        f_cum = torch.cumsum(f_tok, dim=-1)  # (B, n_mem_kv, T) fp32
+        g_fox = (1.0 - torch.exp(-f_tok)).clamp(0.0, 1.0)  # forget probability sigmoid(-(w^T x + b))
+
+        t_pos = torch.arange(n_frames, device=device, dtype=torch.float32).repeat_interleave(P)
+        h_pos = torch.arange(H_p, device=device, dtype=torch.float32).repeat_interleave(W_p).repeat(n_frames)
+        w_pos = torch.arange(W_p, device=device, dtype=torch.float32).repeat(H_p).repeat(n_frames)
+        q_full, k_full = self._assemble_dekker_qk(q_raw, k_raw, f_cum, t_pos, h_pos, w_pos)
+
+        out_parts = []
+        r_sum = 0.0
+        q_mem, k_mem, v_mem = q_full[:, : self.n_mem_kv * G], k_full[:, : self.n_mem_kv], v[:, : self.n_mem_kv]
+        if evict_gate_threshold is not None:
+            # Gate-threshold KV eviction on FoX archive groups (matching Jacobian W_prot protocol for Gate F3)
+            keep_k = g_fox > float(evict_gate_threshold)  # (B, n_mem_kv, T)
+            keep_k[:, :, :P] = True  # frame 0 always retained
+            tok_idx = torch.arange(T, device=device)
+            causal = tok_idx.unsqueeze(1) >= tok_idx.unsqueeze(0)  # (T, T)
+            fid = torch.arange(n_frames, device=device).repeat_interleave(P)
+            f_diff = fid.unsqueeze(1) - fid.unsqueeze(0)
+            evictable = f_diff > int(evict_protect_recent_frames)  # (T, T)
+            # allowed[b, hk, qi, ki] = causal & (keep_k[b, hk, ki] | ~evictable[qi, ki])
+            allowed_kv = causal.view(1, 1, T, T) & (keep_k.unsqueeze(2) | (~evictable).view(1, 1, T, T))
+            allowed_q = allowed_kv.repeat_interleave(G, dim=1)
+            out_mem = _gqa_sdpa(q_mem, k_mem, v_mem, is_causal=False, attn_mask=allowed_q)
+            r_mem = float(keep_k.float().mean().item())
+        elif sink_window_frames is not None:
+            n_s, n_r = int(sink_window_frames[0]), int(sink_window_frames[1])
+            r_mem = min(1.0, float(n_s + n_r) / max(1, n_frames))
+            out_mem = _gqa_frame_window_sdpa(
+                q_mem, k_mem, v_mem, n_frames=n_frames, P=P, w_frames=n_r, sink_frames=n_s
+            )
+        elif sliding_window_frames is not None:
+            w_m = int(sliding_window_frames)
+            r_mem = min(1.0, float(w_m) / max(1, n_frames))
+            out_mem = _gqa_frame_window_sdpa(
+                q_mem, k_mem, v_mem, n_frames=n_frames, P=P, w_frames=w_m, sink_frames=0
+            )
+        else:
+            r_mem = 1.0
+            out_mem = _gqa_sdpa(q_mem, k_mem, v_mem, is_causal=True)
+        out_parts.append(out_mem)
+        r_sum += self.n_mem_kv * r_mem
+
+        for r_off, w_frames in enumerate(self.ruler_window_tuple):
+            kv_i = self.n_mem_kv + r_off
+            r_rul = min(1.0, float(w_frames) / max(1, n_frames))
+            out_rul = _gqa_frame_window_sdpa(
+                q_full[:, kv_i * G : (kv_i + 1) * G],
+                k_full[:, kv_i : kv_i + 1],
+                v[:, kv_i : kv_i + 1],
+                n_frames=n_frames,
+                P=P,
+                w_frames=w_frames,
+                sink_frames=0,
+            )
+            out_parts.append(out_rul)
+            r_sum += r_rul
+
+        attn_out = torch.cat(out_parts, dim=1) if len(out_parts) > 1 else out_parts[0]
+        out = self.o_proj(attn_out.transpose(1, 2).contiguous().view(B, T, self.n_heads * self.d_head))
+        diag: Optional[Dict[str, torch.Tensor]] = None
+        if return_diagnostics:
+            diag = {
+                "kv_retention_frac": torch.tensor(r_sum / float(self.n_kv_heads), device=device),
+                "f_tok": f_tok.detach(),
+                "f_tok_mean": f_tok.detach().mean(dim=(0, 2)),
+                "g_fox": g_fox.detach(),
+                "f_cum_end": f_cum[:, :, -1].detach().mean(dim=0),
+            }
+        return out, diag
+
+
+class CoPEFrame2TierGQA(nn.Module):
+    """Strictly Raster-Causal Frame-Level Contextual Position Encoding (Golovneva et al., NeurIPS 2024)
+    in the identical 2-tier 2D+T video layout (`cope_frame_2tier_w4`).
+
+    - Archive KV groups (`hk = 0..n_mem-1`): intact 2D `(H, W)` spatial M-RoPE (`T`-RoPE disabled),
+      query-conditioned frame gates `g_{m,tau} = sigmoid(<q_cope[m], k_bar[tau]> / sqrt(d_cope))`
+      strictly over completed prior frames `tau < f_m` (`0.000000` intra-frame future leak),
+      reverse-cumsummed to `p_{m, f_k} in [0, p_max]` (`p_{m, f_m} = 0` intra-frame identity),
+      and linearly interpolated into learned CoPE position embeddings via exact inner-product linearity.
+    - Local ruler KV groups (`hk = n_mem..H_kv-1`, `(W=4, W=2)`): identical wall-clock `(T, H, W)` M-RoPE
+      + fused `FlexAttention` sliding windows.
+    """
+
+    def __init__(
+        self,
+        d_model: int,
+        n_heads: int,
+        n_kv_heads: int,
+        d_head: int = 64,
+        mrope_section: Optional[Tuple[int, int, int]] = None,
+        rope_base: float = 10_000.0,
+        ruler_window_frames: Tuple[int, ...] = (4, 2),
+        d_cope: int = 16,
+        p_max: int = 32,
+    ) -> None:
+        super().__init__()
+        if mrope_section is None:
+            mrope_section = (8, 12, 12) if d_head == 64 else (24, 20, 20)
+        assert sum(mrope_section) == d_head // 2
+        self.d_model = d_model
+        self.n_heads = n_heads
+        self.n_kv_heads = n_kv_heads
+        self.gqa_groups = n_heads // n_kv_heads
+        self.d_head = d_head
+        self.mrope_section = mrope_section
+        self.rope_base = float(rope_base)
+        self.ruler_window_tuple: Tuple[int, ...] = tuple(int(w) for w in ruler_window_frames)
+        self.n_ruler_groups = len(self.ruler_window_tuple)
+        self.n_mem_kv = n_kv_heads - self.n_ruler_groups
+        self.n_mem_q = self.n_mem_kv * self.gqa_groups
+        assert self.n_mem_kv >= 1
+        self.d_cope = int(d_cope)
+        self.p_max = int(p_max)
+
+        self.q_dim = n_heads * d_head
+        self.kv_dim = n_kv_heads * d_head
+        self.qkv = nn.Linear(d_model, self.q_dim + 2 * self.kv_dim, bias=False)
+        self.o_proj = nn.Linear(self.q_dim, d_model, bias=False)
+        self.q_norm = _HeadRMSNorm(d_head)
+        self.k_norm = _HeadRMSNorm(d_head)
+
+        # Dedicated CoPE gate projections + learned position embeddings E[0..p_max] (Golovneva et al. 2024)
+        self.cope_q = nn.Linear(d_model, self.n_mem_q * self.d_cope, bias=False)
+        self.cope_k = nn.Linear(d_model, self.n_mem_kv * self.d_cope, bias=False)
+        self.cope_pos_emb = nn.Parameter(torch.randn(self.n_mem_q, self.p_max + 1, self.d_cope) * 0.02)
+
+        n_pairs = d_head // 2
+        inv_freq = 1.0 / (rope_base ** (torch.arange(0, n_pairs, dtype=torch.float32) / float(n_pairs)))
+        t_idx, h_idx, w_idx = build_mrope_axis_indices(mrope_section, interleaved=True)
+        self.register_buffer("inv_freq_t", inv_freq[t_idx].clone(), persistent=False)
+        self.register_buffer("inv_freq_h", inv_freq[h_idx].clone(), persistent=False)
+        self.register_buffer("inv_freq_w", inv_freq[w_idx].clone(), persistent=False)
+        self.register_buffer("t_pair_idx", t_idx, persistent=False)
+        self.register_buffer("h_pair_idx", h_idx, persistent=False)
+        self.register_buffer("w_pair_idx", w_idx, persistent=False)
+        concat_order = torch.cat([t_idx, h_idx, w_idx], dim=0)
+        self.register_buffer("mrope_inv_perm", torch.argsort(concat_order), persistent=False)
+
+    def _apply(self, fn):
+        super()._apply(fn)
+        self.inv_freq_t = self.inv_freq_t.float()
+        self.inv_freq_h = self.inv_freq_h.float()
+        self.inv_freq_w = self.inv_freq_w.float()
+        return self
+
+    def _compute_cos_sin(
+        self,
+        t_pos: torch.Tensor,
+        h_pos: torch.Tensor,
+        w_pos: torch.Tensor,
+        disable_t: bool = False,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        ang_t = (
+            torch.zeros((t_pos.shape[0], self.inv_freq_t.shape[0]), device=t_pos.device, dtype=torch.float32)
+            if disable_t
+            else (t_pos.unsqueeze(-1) * self.inv_freq_t.unsqueeze(0))
+        )
+        ang_h = h_pos.unsqueeze(-1) * self.inv_freq_h.unsqueeze(0)
+        ang_w = w_pos.unsqueeze(-1) * self.inv_freq_w.unsqueeze(0)
+        angles = torch.cat([ang_t, ang_h, ang_w], dim=-1).index_select(-1, self.mrope_inv_perm).view(1, 1, -1, self.d_head // 2)
+        return torch.cos(angles), torch.sin(angles)
+
+    def _compute_cope_frame_bias(
+        self,
+        q_cope: torch.Tensor,
+        k_bar: torch.Tensor,
+        q_frame_ids: torch.Tensor,
+        k_frame_ids: torch.Tensor,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Exact strictly raster-causal frame-level CoPE position bias.
+
+        Args:
+            q_cope: `(B, n_mem_q, T_q, d_cope)`
+            k_bar:  `(B, n_mem_kv, F_k, d_cope)` — completed frame-mean key gate vectors
+            q_frame_ids: `(T_q,)` long frame indices for queries
+            k_frame_ids: `(F_k,)` long frame indices for keys
+
+        Returns:
+            `bias_frame`: `(B, n_mem_q, T_q, F_k)` float32 temporal position bias
+            `g_past`:     `(B, n_mem_q, T_q, F_k)` float32 strictly-past gates (for X-ray diagnostics)
+        """
+        scale = 1.0 / math.sqrt(float(self.d_cope))
+        k_bar_q = k_bar.repeat_interleave(self.gqa_groups, dim=1)  # (B, n_mem_q, F_k, d_cope)
+        g_logits = torch.einsum("bhqd,bhfd->bhqf", q_cope.float(), k_bar_q.float()) * scale
+        g_raw = torch.sigmoid(g_logits)
+        strict_past = q_frame_ids.view(1, 1, -1, 1) > k_frame_ids.view(1, 1, 1, -1)
+        g_past = g_raw * strict_past.to(g_raw.dtype)
+        # Exact reverse cumsum: p[m, f_k] = sum_{tau = f_k}^{f_m - 1} g[m, tau], p[m, f_m] == 0.0
+        p_frame = torch.flip(torch.cumsum(torch.flip(g_past, dims=[-1]), dim=-1), dims=[-1]).clamp(max=float(self.p_max))
+        e_logits = torch.einsum("bhqd,hpd->bhqp", q_cope.float(), self.cope_pos_emb.float()) * scale
+        p_lo = p_frame.floor().long()
+        p_hi = (p_lo + 1).clamp(max=self.p_max)
+        alpha = p_frame - p_lo.float()
+        bias_frame = (1.0 - alpha) * e_logits.gather(-1, p_lo) + alpha * e_logits.gather(-1, p_hi)
+        return bias_frame, g_past
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        n_frames: int,
+        grid_hw: Tuple[int, int] = (8, 8),
+        return_diagnostics: bool = False,
+        sliding_window_frames: Optional[int] = None,
+        sink_window_frames: Optional[Tuple[int, int]] = None,
+        evict_gate_threshold: Optional[float] = None,
+        evict_protect_recent_frames: int = 0,
+    ) -> Tuple[torch.Tensor, Optional[Dict[str, torch.Tensor]]]:
+        del evict_gate_threshold, evict_protect_recent_frames  # CoPE has query-dependent positions (non-evictable statically)
+        B, T, _ = x.shape
+        H_p, W_p = grid_hw
+        P = H_p * W_p
+        assert T == n_frames * P, f"Expected T={n_frames*P}, got {T}"
+        device = x.device
+        G = self.gqa_groups
+
+        q_flat, k_flat, v_flat = torch.split(self.qkv(x), [self.q_dim, self.kv_dim, self.kv_dim], dim=-1)
+        q = self.q_norm(q_flat.reshape(B, T, self.n_heads, self.d_head).transpose(1, 2))
+        k = self.k_norm(k_flat.reshape(B, T, self.n_kv_heads, self.d_head).transpose(1, 2))
+        v = v_flat.reshape(B, T, self.n_kv_heads, self.d_head).transpose(1, 2)
+
+        t_pos = torch.arange(n_frames, device=device, dtype=torch.float32).repeat_interleave(P)
+        h_pos = torch.arange(H_p, device=device, dtype=torch.float32).repeat_interleave(W_p).repeat(n_frames)
+        w_pos = torch.arange(W_p, device=device, dtype=torch.float32).repeat(H_p).repeat(n_frames)
+
+        # Archive groups: 2D (H, W) spatial RoPE only (T-RoPE disabled); rulers: full wall-clock (T, H, W) M-RoPE
+        cos_m, sin_m = self._compute_cos_sin(t_pos, h_pos, w_pos, disable_t=True)
+        cos_r, sin_r = self._compute_cos_sin(t_pos, h_pos, w_pos, disable_t=False)
+        q_mem = _apply_rotary_interleaved(q[:, : self.n_mem_q], cos_m, sin_m)
+        k_mem = _apply_rotary_interleaved(k[:, : self.n_mem_kv], cos_m, sin_m)
+        v_mem = v[:, : self.n_mem_kv]
+        q_rul = _apply_rotary_interleaved(q[:, self.n_mem_q :], cos_r, sin_r)
+        k_rul = _apply_rotary_interleaved(k[:, self.n_mem_kv :], cos_r, sin_r)
+
+        # CoPE gate projections
+        q_cope = self.cope_q(x).reshape(B, T, self.n_mem_q, self.d_cope).transpose(1, 2)
+        k_cope = self.cope_k(x).reshape(B, T, self.n_mem_kv, self.d_cope).transpose(1, 2)
+        k_bar = k_cope.view(B, self.n_mem_kv, n_frames, P, self.d_cope).mean(dim=3)  # (B, n_mem_kv, F, d_cope)
+
+        k_fids = torch.arange(n_frames, device=device)
+        k_tids = torch.arange(T, device=device)
+        k_tok_fids = k_fids.repeat_interleave(P)
+
+        # Single pass during training (F <= 32) for torch.compile; query-frame chunking during long-horizon eval (F > 32)
+        q_chunk_f = n_frames if n_frames <= 32 else 16
+        mem_out_chunks = []
+        g_past_sum = 0.0
+        g_past_sq_sum = 0.0
+        g_past_lt005 = 0.0
+        g_past_gt95 = 0.0
+        g_past_cnt = 0.0
+        p_end_mean = 0.0
+        r_mem = 1.0
+        if sink_window_frames is not None:
+            r_mem = min(1.0, float(int(sink_window_frames[0]) + int(sink_window_frames[1])) / max(1, n_frames))
+        elif sliding_window_frames is not None:
+            r_mem = min(1.0, float(int(sliding_window_frames)) / max(1, n_frames))
+
+        for f0 in range(0, n_frames, q_chunk_f):
+            f1 = min(n_frames, f0 + q_chunk_f)
+            t0, t1 = f0 * P, f1 * P
+            kv_f_end = f1
+            kv_t_end = f1 * P
+            q_fids_c = torch.arange(f0, f1, device=device).repeat_interleave(P)
+            q_tids_c = torch.arange(t0, t1, device=device)
+            bias_f, g_p = self._compute_cope_frame_bias(
+                q_cope[:, :, t0:t1, :], k_bar[:, :, :kv_f_end, :], q_fids_c, k_fids[:kv_f_end]
+            )
+            if return_diagnostics:
+                past_m = (q_fids_c.view(1, 1, -1, 1) > k_fids[:kv_f_end].view(1, 1, 1, -1)).expand_as(g_p)
+                if past_m.any():
+                    gp_v = g_p.detach()[past_m]
+                    g_past_sum += float(gp_v.sum().item())
+                    g_past_sq_sum += float(gp_v.pow(2).sum().item())
+                    g_past_lt005 += float((gp_v < 0.05).sum().item())
+                    g_past_gt95 += float((gp_v > 0.95).sum().item())
+                    g_past_cnt += float(gp_v.numel())
+                if f1 == n_frames:
+                    # Mean total counted distance from frame 0 to the final frame (clamped at p_max)
+                    p_end_mean = float(g_p.detach()[:, :, -P:, :-1].sum(dim=-1).clamp(max=float(self.p_max)).mean().item()) if n_frames > 1 else 0.0
+
+            bias_tok = bias_f.repeat_interleave(P, dim=-1)  # (B, n_mem_q, T_c, kv_t_end)
+            allowed = q_tids_c.unsqueeze(1) >= k_tids[:kv_t_end].unsqueeze(0)
+            if sink_window_frames is not None:
+                n_s, n_r = int(sink_window_frames[0]), int(sink_window_frames[1])
+                kf_s = k_tok_fids[:kv_t_end]
+                allowed = allowed & ((kf_s.unsqueeze(0) < n_s) | ((q_fids_c.unsqueeze(1) - kf_s.unsqueeze(0)) < n_r))
+            elif sliding_window_frames is not None:
+                w_m = int(sliding_window_frames)
+                kf_s = k_tok_fids[:kv_t_end]
+                allowed = allowed & ((q_fids_c.unsqueeze(1) - kf_s.unsqueeze(0)) < w_m)
+            neg_inf = torch.tensor(float("-inf"), device=device, dtype=torch.float32)
+            attn_bias = torch.where(allowed.view(1, 1, t1 - t0, kv_t_end), bias_tok, neg_inf).to(q_mem.dtype)
+            mem_out_chunks.append(
+                _gqa_sdpa(
+                    q_mem[:, :, t0:t1, :],
+                    k_mem[:, :, :kv_t_end, :],
+                    v_mem[:, :, :kv_t_end, :],
+                    is_causal=False,
+                    attn_mask=attn_bias,
+                )
+            )
+        out_parts = [torch.cat(mem_out_chunks, dim=2) if len(mem_out_chunks) > 1 else mem_out_chunks[0]]
+        r_sum = self.n_mem_kv * r_mem
+
+        for r_off, w_frames in enumerate(self.ruler_window_tuple):
+            kv_i = self.n_mem_kv + r_off
+            r_rul = min(1.0, float(w_frames) / max(1, n_frames))
+            out_rul = _gqa_frame_window_sdpa(
+                q_rul[:, r_off * G : (r_off + 1) * G],
+                k_rul[:, r_off : r_off + 1],
+                v[:, kv_i : kv_i + 1],
+                n_frames=n_frames,
+                P=P,
+                w_frames=w_frames,
+                sink_frames=0,
+            )
+            out_parts.append(out_rul)
+            r_sum += r_rul
+
+        attn_out = torch.cat(out_parts, dim=1) if len(out_parts) > 1 else out_parts[0]
+        out = self.o_proj(attn_out.transpose(1, 2).contiguous().view(B, T, self.q_dim))
+        diag: Optional[Dict[str, torch.Tensor]] = None
+        if return_diagnostics:
+            gm = g_past_sum / max(1.0, g_past_cnt)
+            gvar = max(0.0, g_past_sq_sum / max(1.0, g_past_cnt) - gm * gm)
+            diag = {
+                "kv_retention_frac": torch.tensor(r_sum / float(self.n_kv_heads), device=device),
+                "cope_gate_mean": torch.tensor(gm, device=device),
+                "cope_gate_std": torch.tensor(math.sqrt(gvar), device=device),
+                "cope_gate_frac_lt_005": torch.tensor(g_past_lt005 / max(1.0, g_past_cnt), device=device),
+                "cope_gate_frac_gt_95": torch.tensor(g_past_gt95 / max(1.0, g_past_cnt), device=device),
+                "cope_p_end_mean": torch.tensor(p_end_mean, device=device),
+            }
+        return out, diag
+
+
 class VideoWMBlock(nn.Module):
     def __init__(
         self,
@@ -395,11 +911,12 @@ class VideoWMBlock(nn.Module):
             "jacobian_helical_v2_multiscale",
             "naive_helical_mean_rot",
             "jacobian_helical_2tier_w4",
+            "ema_fox_2tier_w4",
         ):
             is_v2_tnope = arm in ("naive_helical_v2", "jacobian_helical_v2", "jacobian_helical_v2_multiscale")
-            use_mean = is_v2_tnope or arm in ("naive_helical_mean_rot", "jacobian_helical_2tier_w4")
+            use_mean = is_v2_tnope or arm in ("naive_helical_mean_rot", "jacobian_helical_2tier_w4", "ema_fox_2tier_w4")
             eff_pool = "mean" if use_mean else slot_pool_mode
-            is_2tier = arm == "jacobian_helical_2tier_w4"
+            is_2tier = arm in ("jacobian_helical_2tier_w4", "ema_fox_2tier_w4")
             hel_sec = (6, 12, 12) if d_head == 64 else (22, 20, 20)
             self.attn = HelicalMRoPEGQA(
                 d_model=d_model,
@@ -424,7 +941,32 @@ class VideoWMBlock(nn.Module):
                 jacobian_beta_mode="fixed",
                 ar_raster_causal=True,
                 vault_t_nope=is_v2_tnope,
+                mem_t_nope=(arm == "ema_fox_2tier_w4"),
                 multiscale_jacobian_group=(n_kv_heads - 2) if arm.endswith("_multiscale") else None,
+            )
+        elif arm == "fox_dekker_2tier_w4":
+            fox_sec = (6, 12, 12) if d_head == 64 else (22, 20, 20)
+            self.attn = FoX2TierGQA(
+                d_model=d_model,
+                n_heads=n_heads,
+                n_kv_heads=n_kv_heads,
+                d_head=d_head,
+                mrope_section=fox_sec,
+                rope_base=rope_base,
+                ruler_window_frames=(4, 2),
+            )
+        elif arm == "cope_frame_2tier_w4":
+            cope_sec = (8, 12, 12) if d_head == 64 else (24, 20, 20)
+            self.attn = CoPEFrame2TierGQA(
+                d_model=d_model,
+                n_heads=n_heads,
+                n_kv_heads=n_kv_heads,
+                d_head=d_head,
+                mrope_section=cope_sec,
+                rope_base=rope_base,
+                ruler_window_frames=(4, 2),
+                d_cope=16,
+                p_max=32,
             )
         else:
             raise ValueError(f"Unknown VideoWM arm {arm!r}")
@@ -449,6 +991,17 @@ class VideoWMBlock(nn.Module):
                 n_frames=n_frames,
                 grid_hw=grid_hw,
                 return_diagnostics=return_diagnostics,
+                evict_gate_threshold=evict_gate_threshold,
+                evict_protect_recent_frames=evict_protect_recent_frames,
+            )
+        elif isinstance(self.attn, FoX2TierGQA):
+            h, diag = self.attn(
+                self.norm1(x),
+                n_frames=n_frames,
+                grid_hw=grid_hw,
+                return_diagnostics=return_diagnostics,
+                sliding_window_frames=sliding_window_frames,
+                sink_window_frames=sink_window_frames,
                 evict_gate_threshold=evict_gate_threshold,
                 evict_protect_recent_frames=evict_protect_recent_frames,
             )
@@ -486,6 +1039,9 @@ class VideoWorldModel(nn.Module):
         "naive_helical_mean_rot": 1568,
         "jacobian_helical_2tier_w4": 1568,
         "standard_mrope_2tier_w4": 1600,
+        "fox_dekker_2tier_w4": 1616,
+        "ema_fox_2tier_w4": 1568,
+        "cope_frame_2tier_w4": 1568,
     }
 
     PARAM_MATCHED_DFF_768 = {
@@ -503,6 +1059,9 @@ class VideoWorldModel(nn.Module):
         "naive_helical_mean_rot": 2016,
         "jacobian_helical_2tier_w4": 2016,
         "standard_mrope_2tier_w4": 2048,
+        "fox_dekker_2tier_w4": 2064,
+        "ema_fox_2tier_w4": 2016,
+        "cope_frame_2tier_w4": 2000,
     }
 
     PARAM_MATCHED_DFF_1024_D128 = {
@@ -520,6 +1079,9 @@ class VideoWorldModel(nn.Module):
         "naive_helical_mean_rot": 2784,
         "jacobian_helical_2tier_w4": 2784,
         "standard_mrope_2tier_w4": 2816,
+        "fox_dekker_2tier_w4": 2832,
+        "ema_fox_2tier_w4": 2784,
+        "cope_frame_2tier_w4": 2784,
     }
 
     def __init__(
@@ -1305,13 +1867,15 @@ class VideoWorldModel(nn.Module):
         alloc_bytes = 0
         live_tok_per_group: List[float] = [0.0 for _ in range(n_kv_heads)]
         for st in layers:
-            if st["kind"] == "baseline":
+            if st["kind"] in ("baseline", "cope") or (st["kind"] == "fox" and "mem_groups" not in st):
                 if st["mem_k"] is not None:
                     alloc_bytes += int(st["mem_k"].numel() + st["mem_v"].numel()) * elem_bytes
                     n_mem = int(st["n_mem_kv"])
                     live_m = float(st["mem_live_tok"])
                     for hk in range(n_mem):
                         live_tok_per_group[hk] += live_m
+                if st["kind"] == "cope" and st.get("k_bar") is not None:
+                    alloc_bytes += int(st["k_bar"].numel()) * 4
                 n_mem = int(st["n_mem_kv"])
                 for r_off, rs in enumerate(st["rulers"]):
                     alloc_bytes += int(rs["k"].numel() + rs["v"].numel()) * elem_bytes
@@ -1424,6 +1988,100 @@ class VideoWorldModel(nn.Module):
                         else None,
                         "n_sink_held": 0,
                         "n_rec_held": 0,
+                        "rulers": rulers,
+                    }
+                )
+            elif isinstance(attn, FoX2TierGQA):
+                rul_tuple = attn.ruler_window_tuple
+                n_mem_kv = attn.n_mem_kv
+                rulers = [
+                    {
+                        "w_frames": int(w_f),
+                        "k": torch.empty((B, 1, int(w_f) * P, attn.d_head), device=device, dtype=kv_dtype),
+                        "v": torch.empty((B, 1, int(w_f) * P, attn.d_head), device=device, dtype=kv_dtype),
+                        "n_prev_frames": 0,
+                        "live_tok": 0,
+                    }
+                    for w_f in rul_tuple
+                ]
+                if do_evict:
+                    init_mem_cap = (
+                        max((w_prot + chunk_f + 4) * P, int(math.ceil((pf + gen_frames_hint) * P * 0.25)) + (w_prot + 2) * P)
+                        + 1
+                    )
+                    mem_groups = []
+                    for _ in range(n_mem_kv):
+                        k_init, v_init = self._alloc_dekker_kv(B, 1, init_mem_cap, attn.d_head, device, kv_dtype)
+                        mem_groups.append(
+                            {
+                                "k": k_init,
+                                "v": v_init,
+                                "L_arch_t": torch.zeros((B,), device=device, dtype=torch.long),
+                                "L_max": 0,
+                                "n_rec": 0,
+                                "cur_p": 0,
+                                "keep_q": [],
+                            }
+                        )
+                    layers_state.append(
+                        {
+                            "kind": "fox",
+                            "n_mem_kv": n_mem_kv,
+                            "mem_groups": mem_groups,
+                            "keep_cur": torch.empty((B, n_mem_kv, P), device=device, dtype=torch.bool),
+                            "f_cum": torch.zeros((B, n_mem_kv), device=device, dtype=torch.float32),
+                            "rulers": rulers,
+                        }
+                    )
+                else:
+                    if sink_window_frames is not None:
+                        S_f, R_f = int(sink_window_frames[0]), int(sink_window_frames[1])
+                        mem_cap = (S_f + R_f) * P
+                    else:
+                        mem_cap = (pf + max(1, int(gen_frames_hint))) * P
+                    layers_state.append(
+                        {
+                            "kind": "fox",
+                            "n_mem_kv": n_mem_kv,
+                            "mem_k": torch.empty((B, n_mem_kv, mem_cap, attn.d_head), device=device, dtype=kv_dtype),
+                            "mem_v": torch.empty((B, n_mem_kv, mem_cap, attn.d_head), device=device, dtype=kv_dtype),
+                            "mem_live_tok": 0,
+                            "sink_window": (int(sink_window_frames[0]), int(sink_window_frames[1]))
+                            if sink_window_frames is not None
+                            else None,
+                            "n_sink_held": 0,
+                            "n_rec_held": 0,
+                            "f_cum": torch.zeros((B, n_mem_kv), device=device, dtype=torch.float32),
+                            "rulers": rulers,
+                        }
+                    )
+            elif isinstance(attn, CoPEFrame2TierGQA):
+                rul_tuple = attn.ruler_window_tuple
+                n_mem_kv = attn.n_mem_kv
+                f_cap = pf + max(1, int(gen_frames_hint)) + 2
+                mem_cap = f_cap * P
+                rulers = [
+                    {
+                        "w_frames": int(w_f),
+                        "k": torch.empty((B, 1, int(w_f) * P, attn.d_head), device=device, dtype=kv_dtype),
+                        "v": torch.empty((B, 1, int(w_f) * P, attn.d_head), device=device, dtype=kv_dtype),
+                        "n_prev_frames": 0,
+                        "live_tok": 0,
+                    }
+                    for w_f in rul_tuple
+                ]
+                layers_state.append(
+                    {
+                        "kind": "cope",
+                        "n_mem_kv": n_mem_kv,
+                        "mem_k": torch.empty((B, n_mem_kv, mem_cap, attn.d_head), device=device, dtype=kv_dtype),
+                        "mem_v": torch.empty((B, n_mem_kv, mem_cap, attn.d_head), device=device, dtype=kv_dtype),
+                        "k_bar": torch.zeros((B, n_mem_kv, f_cap, attn.d_cope), device=device, dtype=torch.float32),
+                        "k_cur_sum": torch.zeros((B, n_mem_kv, attn.d_cope), device=device, dtype=torch.float32),
+                        "mem_live_tok": 0,
+                        "sink_window": (int(sink_window_frames[0]), int(sink_window_frames[1]))
+                        if sink_window_frames is not None
+                        else None,
                         "rulers": rulers,
                     }
                 )
@@ -1636,6 +2294,197 @@ class VideoWorldModel(nn.Module):
                         )
                         out_parts.append(_gqa_sdpa(q_r, k_cat, v_cat, is_causal=False, attn_mask=r_mask))
 
+                        keep_prev = min(f_end, max(0, w_f - 1))
+                        if keep_prev > 0:
+                            rs["k"][:, :, : keep_prev * P] = k_cat[:, :, -keep_prev * P :]
+                            rs["v"][:, :, : keep_prev * P] = v_cat[:, :, -keep_prev * P :]
+                        rs["n_prev_frames"] = keep_prev
+                        rs["live_tok"] = keep_prev * P
+
+                    attn_out = torch.cat(out_parts, dim=1) if len(out_parts) > 1 else out_parts[0]
+                    h_att = attn.o_proj(attn_out.transpose(1, 2).contiguous().view(B, T_c, attn.q_dim))
+                elif st["kind"] == "fox":
+                    assert isinstance(attn, FoX2TierGQA)
+                    q_raw, k_raw, v_raw, u_forget = attn._project_qkvu(h_in)
+                    f_tok = F.softplus(-(u_forget.float() + attn.forget_bias.float().view(1, attn.n_mem_kv, 1)))
+                    f_cum_chunk = st["f_cum"].unsqueeze(-1) + torch.cumsum(f_tok, dim=-1)
+                    st["f_cum"].copy_(f_cum_chunk[:, :, -1])
+                    g_fox = (1.0 - torch.exp(-f_tok)).clamp(0.0, 1.0)
+                    q_full, k_full = attn._assemble_dekker_qk(q_raw, k_raw, f_cum_chunk, t_pos, h_pos, w_pos)
+
+                    n_mem = int(st["n_mem_kv"])
+                    out_parts = []
+                    if "mem_groups" in st:
+                        for hk in range(n_mem):
+                            mg = st["mem_groups"][hk]
+                            L_max = int(mg["L_max"])
+                            n_rec = int(mg["n_rec"])
+                            need_cap = L_max + (n_rec + c_f) * P + 1
+                            if need_cap > int(mg["k"].shape[2]):
+                                mg["k"], mg["v"] = self._ensure_kv_cap(mg["k"], mg["v"], need_cap, dekker_sentinel=True)
+                            k_buf, v_buf = mg["k"], mg["v"]
+                            write_off = L_max + n_rec * P
+                            k_buf[:, :, write_off : write_off + T_c] = k_full[:, hk : hk + 1]
+                            v_buf[:, :, write_off : write_off + T_c] = v_raw[:, hk : hk + 1]
+                            q_hk = q_full[:, hk * G : (hk + 1) * G]
+                            tot_kv = write_off + T_c
+                            k_att, v_att = k_buf[:, :, :tot_kv], v_buf[:, :, :tot_kv]
+
+                            keep_chunk = g_fox[:, hk, :].view(B, c_f, P) > float(evict_gate_threshold)
+                            if f_start == 0:
+                                keep_chunk[:, 0, :] = True
+                            chunk_keep_list = [keep_chunk[:, j, :] for j in range(c_f)]
+                            n_tail = (n_rec + c_f) * P
+                            qp_rel = torch.arange(n_rec * P, n_tail, device=device)
+                            kp_rel = torch.arange(0, n_tail, device=device)
+                            causal_tail = qp_rel.unsqueeze(1) >= kp_rel.unsqueeze(0)
+                            q_fid = torch.arange(f_start, f_end, device=device).repeat_interleave(P)
+                            k_fid = torch.arange(f_start - n_rec, f_end, device=device).repeat_interleave(P)
+                            strict_past = (q_fid.unsqueeze(1) - k_fid.unsqueeze(0)) > w_prot
+                            keep_tail = torch.cat(mg["keep_q"] + chunk_keep_list, dim=1)
+                            ev_tail = (~keep_tail).view(B, 1, 1, n_tail)
+                            allowed_tail = causal_tail.view(1, 1, T_c, n_tail) & (~(ev_tail & strict_past.view(1, 1, T_c, n_tail)))
+                            if L_max > 0:
+                                l_arch_t = mg["L_arch_t"].view(B, 1)
+                                arch_ok = (torch.arange(L_max, device=device).view(1, L_max) < l_arch_t).view(B, 1, 1, L_max).expand(B, 1, T_c, L_max)
+                                allowed = torch.cat([arch_ok, allowed_tail], dim=-1)
+                            else:
+                                allowed = allowed_tail
+                            out_parts.append(_gqa_sdpa(q_hk, k_att, v_att, is_causal=False, attn_mask=allowed.expand(B, G, T_c, tot_kv)))
+                            mg["keep_q"].extend(chunk_keep_list)
+                            self._compact_mem_group(mg, n_new_frames=c_f, P=P, w_prot=w_prot, do_evict=True, tighten_hint=True)
+                    else:
+                        q_m, k_m, v_m = q_full[:, : n_mem * G], k_full[:, :n_mem], v_raw[:, :n_mem]
+                        mem_k, mem_v = st["mem_k"], st["mem_v"]
+                        sw = st["sink_window"]
+                        if sw is None:
+                            mem_k[:, :, f_start * P : f_end * P] = k_m
+                            mem_v[:, :, f_start * P : f_end * P] = v_m
+                            st["mem_live_tok"] = f_end * P
+                            if f_start == 0:
+                                out_parts.append(_gqa_sdpa(q_m, mem_k[:, :, :T_c], mem_v[:, :, :T_c], is_causal=True))
+                            else:
+                                qi = torch.arange(f_start * P, f_end * P, device=device).unsqueeze(1)
+                                ki = torch.arange(0, f_end * P, device=device).unsqueeze(0)
+                                out_parts.append(_gqa_sdpa(q_m, mem_k[:, :, : f_end * P], mem_v[:, :, : f_end * P], is_causal=False, attn_mask=(qi >= ki)))
+                        else:
+                            S_f, R_f = sw
+                            n_sh, n_rh = int(st["n_sink_held"]), int(st["n_rec_held"])
+                            n_prev = n_sh + n_rh
+                            if n_prev > 0:
+                                k_cat = torch.cat([mem_k[:, :, : n_prev * P], k_m], dim=2)
+                                v_cat = torch.cat([mem_v[:, :, : n_prev * P], v_m], dim=2)
+                                fid_prev_parts = []
+                                if n_sh > 0:
+                                    fid_prev_parts.append(torch.arange(0, n_sh, device=device).repeat_interleave(P))
+                                if n_rh > 0:
+                                    fid_prev_parts.append(torch.arange(f_start - n_rh, f_start, device=device).repeat_interleave(P))
+                                k_fid = torch.cat(fid_prev_parts + [torch.arange(f_start, f_end, device=device).repeat_interleave(P)], dim=0)
+                            else:
+                                k_cat, v_cat = k_m, v_m
+                                k_fid = torch.arange(f_start, f_end, device=device).repeat_interleave(P)
+                            q_fid = torch.arange(f_start, f_end, device=device).repeat_interleave(P)
+                            qp_rel = torch.arange(n_prev * P, (n_prev + c_f) * P, device=device)
+                            kp_rel = torch.arange(0, (n_prev + c_f) * P, device=device)
+                            sw_mask = (qp_rel.unsqueeze(1) >= kp_rel.unsqueeze(0)) & (
+                                (k_fid.unsqueeze(0) < S_f) | ((q_fid.unsqueeze(1) - k_fid.unsqueeze(0)) < R_f)
+                            )
+                            out_parts.append(_gqa_sdpa(q_m, k_cat, v_cat, is_causal=False, attn_mask=sw_mask))
+                            new_sh = min(f_end, S_f)
+                            if new_sh > n_sh:
+                                take_s = new_sh - n_sh
+                                mem_k[:, :, n_sh * P : new_sh * P] = k_m[:, :, : take_s * P]
+                                mem_v[:, :, n_sh * P : new_sh * P] = v_m[:, :, : take_s * P]
+                            keep_rec = min(max(0, f_end - S_f), max(0, R_f - 1))
+                            if keep_rec > 0:
+                                mem_k[:, :, new_sh * P : (new_sh + keep_rec) * P] = k_cat[:, :, -keep_rec * P :]
+                                mem_v[:, :, new_sh * P : (new_sh + keep_rec) * P] = v_cat[:, :, -keep_rec * P :]
+                            st["n_sink_held"] = new_sh
+                            st["n_rec_held"] = keep_rec
+                            st["mem_live_tok"] = (new_sh + keep_rec) * P
+
+                    for r_off, rs in enumerate(st["rulers"]):
+                        kv_i = n_mem + r_off
+                        w_f = int(rs["w_frames"])
+                        n_prev = int(rs["n_prev_frames"])
+                        q_r, k_r, v_r = q_full[:, kv_i * G : (kv_i + 1) * G], k_full[:, kv_i : kv_i + 1], v_raw[:, kv_i : kv_i + 1]
+                        if n_prev > 0:
+                            k_cat = torch.cat([rs["k"][:, :, : n_prev * P], k_r], dim=2)
+                            v_cat = torch.cat([rs["v"][:, :, : n_prev * P], v_r], dim=2)
+                        else:
+                            k_cat, v_cat = k_r, v_r
+                        q_fid = torch.arange(f_start, f_end, device=device).repeat_interleave(P)
+                        k_fid = torch.arange(f_start - n_prev, f_end, device=device).repeat_interleave(P)
+                        qp_rel = torch.arange(n_prev * P, (n_prev + c_f) * P, device=device)
+                        kp_rel = torch.arange(0, (n_prev + c_f) * P, device=device)
+                        r_mask = (qp_rel.unsqueeze(1) >= kp_rel.unsqueeze(0)) & ((q_fid.unsqueeze(1) - k_fid.unsqueeze(0)) < w_f)
+                        out_parts.append(_gqa_sdpa(q_r, k_cat, v_cat, is_causal=False, attn_mask=r_mask))
+                        keep_prev = min(f_end, max(0, w_f - 1))
+                        if keep_prev > 0:
+                            rs["k"][:, :, : keep_prev * P] = k_cat[:, :, -keep_prev * P :]
+                            rs["v"][:, :, : keep_prev * P] = v_cat[:, :, -keep_prev * P :]
+                        rs["n_prev_frames"] = keep_prev
+                        rs["live_tok"] = keep_prev * P
+
+                    attn_out = torch.cat(out_parts, dim=1) if len(out_parts) > 1 else out_parts[0]
+                    h_att = attn.o_proj(attn_out.transpose(1, 2).contiguous().view(B, T_c, attn.n_heads * attn.d_head))
+                elif st["kind"] == "cope":
+                    assert isinstance(attn, CoPEFrame2TierGQA)
+                    q_flat, k_flat, v_flat = torch.split(attn.qkv(h_in), [attn.q_dim, attn.kv_dim, attn.kv_dim], dim=-1)
+                    q = attn.q_norm(q_flat.reshape(B, T_c, attn.n_heads, attn.d_head).transpose(1, 2))
+                    k = attn.k_norm(k_flat.reshape(B, T_c, attn.n_kv_heads, attn.d_head).transpose(1, 2))
+                    v = v_flat.reshape(B, T_c, attn.n_kv_heads, attn.d_head).transpose(1, 2)
+                    n_mem = int(st["n_mem_kv"])
+                    cos_m, sin_m = attn._compute_cos_sin(t_pos, h_pos, w_pos, disable_t=True)
+                    cos_r, sin_r = attn._compute_cos_sin(t_pos, h_pos, w_pos, disable_t=False)
+                    q_m = _apply_rotary_interleaved(q[:, : n_mem * G], cos_m, sin_m)
+                    k_m = _apply_rotary_interleaved(k[:, :n_mem], cos_m, sin_m)
+                    v_m = v[:, :n_mem]
+                    q_rul = _apply_rotary_interleaved(q[:, n_mem * G :], cos_r, sin_r)
+                    k_rul = _apply_rotary_interleaved(k[:, n_mem:], cos_r, sin_r)
+
+                    q_cope_c = attn.cope_q(h_in).reshape(B, T_c, attn.n_mem_q, attn.d_cope).transpose(1, 2)
+                    k_cope_c = attn.cope_k(h_in).reshape(B, T_c, n_mem, attn.d_cope).transpose(1, 2)
+                    k_bar_c = k_cope_c.view(B, n_mem, c_f, P, attn.d_cope).float().mean(dim=3)
+                    st["k_bar"][:, :, f_start:f_end, :] = k_bar_c
+                    st["mem_k"][:, :, f_start * P : f_end * P] = k_m
+                    st["mem_v"][:, :, f_start * P : f_end * P] = v_m
+                    st["mem_live_tok"] = f_end * P
+
+                    q_fids_c = torch.arange(f_start, f_end, device=device).repeat_interleave(P)
+                    k_fids_all = torch.arange(0, f_end, device=device)
+                    bias_f, _ = attn._compute_cope_frame_bias(q_cope_c, st["k_bar"][:, :, :f_end, :], q_fids_c, k_fids_all)
+                    bias_tok = bias_f.repeat_interleave(P, dim=-1)
+                    qi = torch.arange(f_start * P, f_end * P, device=device).unsqueeze(1)
+                    ki = torch.arange(0, f_end * P, device=device).unsqueeze(0)
+                    allowed = qi >= ki
+                    sw = st["sink_window"]
+                    if sw is not None:
+                        S_f, R_f = sw
+                        k_tok_fids = k_fids_all.repeat_interleave(P)
+                        allowed = allowed & ((k_tok_fids.unsqueeze(0) < S_f) | ((q_fids_c.unsqueeze(1) - k_tok_fids.unsqueeze(0)) < R_f))
+                    neg_inf = torch.tensor(float("-inf"), device=device, dtype=torch.float32)
+                    attn_bias = torch.where(allowed.view(1, 1, T_c, f_end * P), bias_tok, neg_inf).to(q_m.dtype)
+                    out_parts = [
+                        _gqa_sdpa(q_m, st["mem_k"][:, :, : f_end * P], st["mem_v"][:, :, : f_end * P], is_causal=False, attn_mask=attn_bias)
+                    ]
+
+                    for r_off, rs in enumerate(st["rulers"]):
+                        kv_i = n_mem + r_off
+                        w_f = int(rs["w_frames"])
+                        n_prev = int(rs["n_prev_frames"])
+                        q_r, k_r, v_r = q_rul[:, r_off * G : (r_off + 1) * G], k_rul[:, r_off : r_off + 1], v[:, kv_i : kv_i + 1]
+                        if n_prev > 0:
+                            k_cat = torch.cat([rs["k"][:, :, : n_prev * P], k_r], dim=2)
+                            v_cat = torch.cat([rs["v"][:, :, : n_prev * P], v_r], dim=2)
+                        else:
+                            k_cat, v_cat = k_r, v_r
+                        q_fid = torch.arange(f_start, f_end, device=device).repeat_interleave(P)
+                        k_fid = torch.arange(f_start - n_prev, f_end, device=device).repeat_interleave(P)
+                        qp_rel = torch.arange(n_prev * P, (n_prev + c_f) * P, device=device)
+                        kp_rel = torch.arange(0, (n_prev + c_f) * P, device=device)
+                        r_mask = (qp_rel.unsqueeze(1) >= kp_rel.unsqueeze(0)) & ((q_fid.unsqueeze(1) - k_fid.unsqueeze(0)) < w_f)
+                        out_parts.append(_gqa_sdpa(q_r, k_cat, v_cat, is_causal=False, attn_mask=r_mask))
                         keep_prev = min(f_end, max(0, w_f - 1))
                         if keep_prev > 0:
                             rs["k"][:, :, : keep_prev * P] = k_cat[:, :, -keep_prev * P :]
@@ -1921,6 +2770,166 @@ class VideoWorldModel(nn.Module):
                             is_causal=False,
                         )
                     )
+                    if p == P - 1:
+                        cur_n = int(rs["n_prev_frames"]) + 1
+                        if cur_n >= w_f:
+                            keep_p = max(0, w_f - 1)
+                            if keep_p > 0:
+                                rs["k"][:, :, : keep_p * P].copy_(rs["k"][:, :, P : (keep_p + 1) * P].clone())
+                                rs["v"][:, :, : keep_p * P].copy_(rs["v"][:, :, P : (keep_p + 1) * P].clone())
+                            rs["n_prev_frames"] = keep_p
+                        else:
+                            rs["n_prev_frames"] = cur_n
+
+                attn_out = torch.cat(out_parts, dim=1) if len(out_parts) > 1 else out_parts[0]
+                h_att = attn.o_proj(attn_out.transpose(1, 2).contiguous().view(B, 1, attn.q_dim))
+            elif st["kind"] == "fox":
+                assert isinstance(attn, FoX2TierGQA)
+                q_raw, k_raw, v_raw, u_tok = attn._project_qkvu(h_in)
+                f_tok = F.softplus(-(u_tok.float() + attn.forget_bias.float().view(1, attn.n_mem_kv, 1)))
+                st["f_cum"].add_(f_tok[:, :, 0])
+                g_fox_p = (1.0 - torch.exp(-f_tok[:, :, 0])).clamp(0.0, 1.0)
+                q_full, k_full = attn._assemble_dekker_qk(q_raw, k_raw, st["f_cum"].unsqueeze(-1), t_c, h_c, w_c)
+                n_mem = int(st["n_mem_kv"])
+                out_parts = []
+                if "mem_groups" in st:
+                    keep_cur = st["keep_cur"]
+                    if f == 0:
+                        keep_cur[:, :, p] = True
+                    else:
+                        keep_cur[:, :, p] = g_fox_p > float(ev_thr)
+                    for hk in range(n_mem):
+                        mg = st["mem_groups"][hk]
+                        w_idx = int(mg["L_max"]) + int(mg["n_rec"]) * P + p
+                        if w_idx + 2 > int(mg["k"].shape[2]):
+                            mg["k"], mg["v"] = self._ensure_kv_cap(mg["k"], mg["v"], w_idx + P + 2, dekker_sentinel=True)
+                        mg["k"][:, :, w_idx : w_idx + 1] = k_full[:, hk : hk + 1]
+                        mg["v"][:, :, w_idx : w_idx + 1] = v_raw[:, hk : hk + 1]
+                        mg["cur_p"] = p + 1
+                        out_parts.append(
+                            _gqa_sdpa(q_full[:, hk * G : (hk + 1) * G], mg["k"][:, :, : w_idx + 1], mg["v"][:, :, : w_idx + 1], is_causal=False)
+                        )
+                        if p == P - 1:
+                            mg["cur_p"] = 0
+                            mg["keep_q"].append(keep_cur[:, hk, :].clone())
+                            tighten_now = ((f + 1) % 16) == 0
+                            self._compact_mem_group(mg, n_new_frames=1, P=P, w_prot=w_prot, do_evict=True, tighten_hint=tighten_now)
+                else:
+                    mem_k, mem_v = st["mem_k"], st["mem_v"]
+                    sw = st["sink_window"]
+                    if sw is None:
+                        if pos + 1 > int(mem_k.shape[2]):
+                            mem_k, mem_v = self._ensure_kv_cap(mem_k, mem_v, pos + 1)
+                            st["mem_k"], st["mem_v"] = mem_k, mem_v
+                        mem_k[:, :, pos : pos + 1] = k_full[:, :n_mem]
+                        mem_v[:, :, pos : pos + 1] = v_raw[:, :n_mem]
+                        st["mem_live_tok"] = pos + 1
+                        out_parts.append(_gqa_sdpa(q_full[:, : n_mem * G], mem_k[:, :, : pos + 1], mem_v[:, :, : pos + 1], is_causal=False))
+                    else:
+                        S_f, R_f = sw
+                        base_off = (int(st["n_sink_held"]) + int(st["n_rec_held"])) * P
+                        w_idx = base_off + p
+                        mem_k[:, :, w_idx : w_idx + 1] = k_full[:, :n_mem]
+                        mem_v[:, :, w_idx : w_idx + 1] = v_raw[:, :n_mem]
+                        st["mem_live_tok"] = w_idx + 1
+                        out_parts.append(_gqa_sdpa(q_full[:, : n_mem * G], mem_k[:, :, : w_idx + 1], mem_v[:, :, : w_idx + 1], is_causal=False))
+                        if p == P - 1:
+                            if f < S_f:
+                                st["n_sink_held"] = int(st["n_sink_held"]) + 1
+                            else:
+                                cur_rh = int(st["n_rec_held"]) + 1
+                                if cur_rh >= R_f:
+                                    keep_r = max(0, R_f - 1)
+                                    if keep_r > 0:
+                                        s_off = S_f * P
+                                        mem_k[:, :, s_off : s_off + keep_r * P].copy_(mem_k[:, :, s_off + P : s_off + (keep_r + 1) * P].clone())
+                                        mem_v[:, :, s_off : s_off + keep_r * P].copy_(mem_v[:, :, s_off + P : s_off + (keep_r + 1) * P].clone())
+                                    st["n_rec_held"] = keep_r
+                                else:
+                                    st["n_rec_held"] = cur_rh
+
+                for r_off, rs in enumerate(st["rulers"]):
+                    kv_i = n_mem + r_off
+                    w_f = int(rs["w_frames"])
+                    base_off = int(rs["n_prev_frames"]) * P
+                    w_idx = base_off + p
+                    rs["k"][:, :, w_idx : w_idx + 1] = k_full[:, kv_i : kv_i + 1]
+                    rs["v"][:, :, w_idx : w_idx + 1] = v_raw[:, kv_i : kv_i + 1]
+                    rs["live_tok"] = w_idx + 1
+                    out_parts.append(_gqa_sdpa(q_full[:, kv_i * G : (kv_i + 1) * G], rs["k"][:, :, : w_idx + 1], rs["v"][:, :, : w_idx + 1], is_causal=False))
+                    if p == P - 1:
+                        cur_n = int(rs["n_prev_frames"]) + 1
+                        if cur_n >= w_f:
+                            keep_p = max(0, w_f - 1)
+                            if keep_p > 0:
+                                rs["k"][:, :, : keep_p * P].copy_(rs["k"][:, :, P : (keep_p + 1) * P].clone())
+                                rs["v"][:, :, : keep_p * P].copy_(rs["v"][:, :, P : (keep_p + 1) * P].clone())
+                            rs["n_prev_frames"] = keep_p
+                        else:
+                            rs["n_prev_frames"] = cur_n
+
+                attn_out = torch.cat(out_parts, dim=1) if len(out_parts) > 1 else out_parts[0]
+                h_att = attn.o_proj(attn_out.transpose(1, 2).contiguous().view(B, 1, attn.n_heads * attn.d_head))
+            elif st["kind"] == "cope":
+                assert isinstance(attn, CoPEFrame2TierGQA)
+                q_f, k_f, v_f = torch.split(attn.qkv(h_in), [attn.q_dim, attn.kv_dim, attn.kv_dim], dim=-1)
+                q = attn.q_norm(q_f.reshape(B, 1, attn.n_heads, attn.d_head).transpose(1, 2))
+                k = attn.k_norm(k_f.reshape(B, 1, attn.n_kv_heads, attn.d_head).transpose(1, 2))
+                v = v_f.reshape(B, 1, attn.n_kv_heads, attn.d_head).transpose(1, 2)
+                n_mem = int(st["n_mem_kv"])
+                cos_m, sin_m = attn._compute_cos_sin(t_c, h_c, w_c, disable_t=True)
+                cos_r, sin_r = attn._compute_cos_sin(t_c, h_c, w_c, disable_t=False)
+                q_m = _apply_rotary_interleaved(q[:, : n_mem * G], cos_m, sin_m)
+                k_m = _apply_rotary_interleaved(k[:, :n_mem], cos_m, sin_m)
+                v_m = v[:, :n_mem]
+                q_rul = _apply_rotary_interleaved(q[:, n_mem * G :], cos_r, sin_r)
+                k_rul = _apply_rotary_interleaved(k[:, n_mem:], cos_r, sin_r)
+
+                q_cope_1 = attn.cope_q(h_in).reshape(B, 1, attn.n_mem_q, attn.d_cope).transpose(1, 2)
+                k_cope_1 = attn.cope_k(h_in).reshape(B, 1, n_mem, attn.d_cope).transpose(1, 2)  # (B, n_mem, 1, d_cope)
+                if p == 0:
+                    st["k_cur_sum"].zero_()
+                st["k_cur_sum"].add_(k_cope_1[:, :, 0, :].float())
+
+                mem_k, mem_v = st["mem_k"], st["mem_v"]
+                if pos + 1 > int(mem_k.shape[2]):
+                    mem_k, mem_v = self._ensure_kv_cap(mem_k, mem_v, pos + P + 1)
+                    st["mem_k"], st["mem_v"] = mem_k, mem_v
+                if f + 1 > int(st["k_bar"].shape[2]):
+                    old_kb = st["k_bar"]
+                    new_kb = torch.zeros((B, n_mem, max(f + 8, int(old_kb.shape[2]) * 2), attn.d_cope), device=device, dtype=torch.float32)
+                    new_kb[:, :, : old_kb.shape[2], :] = old_kb
+                    st["k_bar"] = new_kb
+                mem_k[:, :, pos : pos + 1] = k_m
+                mem_v[:, :, pos : pos + 1] = v_m
+                st["mem_live_tok"] = pos + 1
+
+                q_fid_1 = torch.tensor([f], device=device, dtype=torch.long)
+                k_fids_1 = torch.arange(0, f + 1, device=device, dtype=torch.long)
+                bias_f, _ = attn._compute_cope_frame_bias(q_cope_1, st["k_bar"][:, :, : f + 1, :], q_fid_1, k_fids_1)
+                bias_tok = bias_f.repeat_interleave(P, dim=-1)[:, :, :, : pos + 1]
+                sw = st["sink_window"]
+                if sw is not None:
+                    S_f, R_f = sw
+                    k_tok_fids = k_fids_1.repeat_interleave(P)[: pos + 1]
+                    ok_sw = (k_tok_fids < S_f) | ((f - k_tok_fids) < R_f)
+                    neg_inf = torch.tensor(float("-inf"), device=device, dtype=torch.float32)
+                    bias_tok = torch.where(ok_sw.view(1, 1, 1, pos + 1), bias_tok, neg_inf)
+                out_parts = [
+                    _gqa_sdpa(q_m, mem_k[:, :, : pos + 1], mem_v[:, :, : pos + 1], is_causal=False, attn_mask=bias_tok.to(q_m.dtype))
+                ]
+                if p == P - 1:
+                    st["k_bar"][:, :, f, :] = st["k_cur_sum"] / float(P)
+
+                for r_off, rs in enumerate(st["rulers"]):
+                    kv_i = n_mem + r_off
+                    w_f = int(rs["w_frames"])
+                    base_off = int(rs["n_prev_frames"]) * P
+                    w_idx = base_off + p
+                    rs["k"][:, :, w_idx : w_idx + 1] = k_rul[:, r_off : r_off + 1]
+                    rs["v"][:, :, w_idx : w_idx + 1] = v[:, kv_i : kv_i + 1]
+                    rs["live_tok"] = w_idx + 1
+                    out_parts.append(_gqa_sdpa(q_rul[:, r_off * G : (r_off + 1) * G], rs["k"][:, :, : w_idx + 1], rs["v"][:, :, : w_idx + 1], is_causal=False))
                     if p == P - 1:
                         cur_n = int(rs["n_prev_frames"]) + 1
                         if cur_n >= w_f:
