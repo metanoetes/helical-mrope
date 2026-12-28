@@ -251,3 +251,25 @@ def retrofit_mrope_weights_into_helical(
     )
     helical.spiral_eta.copy_(torch.log(torch.expm1(init_lams)).to(device=dev, dtype=helical.spiral_eta.dtype))
     return helical
+
+
+if __name__ == "__main__":
+    # Smoke test demonstrating step-0 weight-transfer compatibility (diagnostic only;
+    # see CLOSURE_M0_VLM_PAUSE.md for why from-scratch pretraining is required for full OOD gains).
+    torch.manual_seed(0)
+    d_model, n_heads, n_kv_heads, d_head = 256, 4, 2, 64
+    q_w = torch.randn(n_heads * d_head, d_model) * 0.02
+    k_w = torch.randn(n_kv_heads * d_head, d_model) * 0.02
+    v_w = torch.randn(n_kv_heads * d_head, d_model) * 0.02
+    o_w = torch.randn(d_model, n_heads * d_head) * 0.02
+    qn_w = torch.ones(d_head)
+    kn_w = torch.ones(d_head)
+    hel = retrofit_mrope_weights_into_helical(
+        q_weight=q_w, k_weight=k_w, v_weight=v_w, o_weight=o_w,
+        q_norm_weight=qn_w, k_norm_weight=kn_w,
+        d_head=d_head, src_mrope_section=(8, 12, 12), value_mode="none",
+    ).eval()
+    x = torch.randn(1, 2 * 16 + 4, d_model)
+    with torch.no_grad():
+        y, diag = hel(x, n_frames=2, grid_hw=(4, 4), return_diagnostics=True)
+    print(f"[qwen_vl_retrofit] output shape={tuple(y.shape)}, finite={bool(torch.isfinite(y).all())}")

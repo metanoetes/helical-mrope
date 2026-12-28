@@ -2,8 +2,8 @@
 
 **Run Cost:** `$2.48` total (`$1.82` Arms 1–4 + Step 0; `$0.66` Arm 5 + Sink+W resume) on 1× Modal H100 (`$4.30/hr`)  
 **Cumulative Thread Modal Spend:** **`$6.097 / $30.00`** (**`$23.903` remaining**)  
-**Raw Data:** [stage3b_v2_ablation_results.json](file:///Users/peterwei/wokshop/helical-mrope/results/stage3b_v2_ablation_results.json)  
-**Pre-Registration:** [PREREG_STAGE3B_v2_ABLATION.md](file:///Users/peterwei/wokshop/helical-mrope/PREREG_STAGE3B_v2_ABLATION.md)
+**Raw Data:** [stage3b_v2_ablation_results.json](../results/stage3b_v2_ablation_results.json)  
+**Pre-Registration:** [PREREG_STAGE3B_v2_ABLATION.md](../PREREG_STAGE3B_v2_ABLATION.md)
 
 ---
 

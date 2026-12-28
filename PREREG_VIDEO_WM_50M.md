@@ -2,7 +2,7 @@
 
 **Status:** DRAFT FOR FRESH NEON (XHIGH) AREA-CHAIR REVIEW #1 (NO MODAL DOLLARS SPENT YET)  
 **Estimated Calibrated Modal H100 Cost (`$4.30/hr` all-in, `scaledown_window=2`):** **`~$2.80–$3.80`** (`$28.928` remaining in `$30.00` cap)  
-**Scope:** `/Users/peterwei/wokshop/helical-mrope/` only.
+**Scope:** `./` only.
 
 ---
 

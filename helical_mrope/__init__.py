@@ -1,4 +1,4 @@
-"""Helical M-RoPE 2D+T multimodal synthetic kill-gate package."""
+"""Event-Clock and Riemannian-Jacobian Helical M-RoPE for Causal 2D+T Video World Models."""
 
 from .layers import (
     ALL_ARMS,
@@ -18,6 +18,7 @@ from .mrope_gqa import (
     build_block_causal_video_mask,
     build_mrope_axis_indices,
     chunked_ema_prev_scan,
+    prewarm_flex_block_masks,
 )
 from .tasks import (
     BANDPASS_N_CLASSES,
@@ -32,11 +33,20 @@ from .tasks import (
     generate_visual_kv_overwrite_batch,
     generate_visual_skewed_dilution_batch,
 )
+from .video_wm import (
+    VIDEO_WM_ARMS,
+    BaselineMRoPEGQA,
+    VideoWMBlock,
+    VideoWorldModel,
+    gaussian_ssim_11x11,
+    strict_mid_reexp_mask,
+)
 
 __all__ = [
     "ALL_ARMS",
     "BANDPASS_N_CLASSES",
     "BANDPASS_VOCAB",
+    "BaselineMRoPEGQA",
     "CausalMultimodalAttentionArm",
     "DEKKER_CONSTANTS",
     "GRID_H",
@@ -47,6 +57,9 @@ __all__ = [
     "OVERWRITE_VOCAB",
     "SlotEMANoveltyGate",
     "ToyMultimodalTransformer",
+    "VIDEO_WM_ARMS",
+    "VideoWMBlock",
+    "VideoWorldModel",
     "VisualBandpassBatch",
     "VisualOverwriteBatch",
     "apply_rotary",
@@ -55,9 +68,12 @@ __all__ = [
     "build_mrope_axis_indices",
     "chunked_ema_prev_scan",
     "flash_spiral_sdpa",
+    "gaussian_ssim_11x11",
     "generate_visual_bandpass_batch",
     "generate_visual_kv_overwrite_batch",
     "generate_visual_skewed_dilution_batch",
     "parallel_ema_scan",
+    "prewarm_flex_block_masks",
     "sequential_ema_reference",
+    "strict_mid_reexp_mask",
 ]

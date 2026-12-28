@@ -1,3 +1,4 @@
+import os
 """Build compact (~15 MB) JPEG-packed real-media bundle for Step M0 Modal VLM diagnostics (`$0` local)."""
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import torch
 import run_dinov2_stream_audit as aud
 from helical_mrope.vlm_probes import draw_banner, encode_frames_jpeg, encode_image_jpeg
 
-ROOT = Path("/Users/peterwei/wokshop/helical-mrope")
+ROOT = Path(__file__).resolve().parent
 AUDIT_DATA = ROOT / "audit_data"
 OUT_PT = AUDIT_DATA / "m0_vlm_assets.pt"
 
@@ -144,7 +145,7 @@ def main() -> None:
     base_photos_256 = [encode_image_jpeg(aud.load_rgb_image(p, size=256), quality=95) for p in photo_paths_all[:6]]
 
     # Local prose passages for pure-text Step-0 NLL sanity check (zero external downloads needed!)
-    paper_txt = Path("/Users/peterwei/wokshop/state-gated-rope/PAPER.md").read_text(errors="ignore")
+    paper_txt = Path(os.environ.get("SGR_PAPER_PATH", str(ROOT.parent / "state-gated-rope/PAPER.md"))).read_text(errors="ignore")
     # Split into disjoint 4,500-char chunks (cal chunk 0 vs eval chunks 2..9)
     cal_text = paper_txt[:4500]
     eval_texts = [paper_txt[9000 + i * 4500 : 9000 + (i + 1) * 4500] for i in range(8) if 9000 + (i + 1) * 4500 <= len(paper_txt)]

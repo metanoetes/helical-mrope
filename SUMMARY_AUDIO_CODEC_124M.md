@@ -69,4 +69,4 @@ Treatment `[A[0:256], B[0:T-512], A[256:512]]` vs. Matched Control `[C[0:256], B
 
 ## 5. Strategic Next Steps
 1. **Fold this 7-arm audio cross-modality study into Paper 1 (`state-gated-rope` v0.5 `§5.6`)**: validates Paper 1's exact Stage-1 candidate (`split_ema2_linear_gqa`) off BPE text, beats Dec 2026 `CD-RoPE` (`arXiv:2612.00675`) & `FoX` across every ID/OOD/16k audio metric, proves `split_ema2_linear` beats the heavier `decoupled` alternative while keeping `9×` smaller recurrent KV state, and needs zero changes to Paper 1's upcoming `350M`/`1.2B` scaling plan.
-2. **Pause `/Users/peterwei/wokshop/helical-mrope/` here (`$0` further spend)** until after Paper 1's grant scaling and `stet-imprint` release (reopening later only for closed-loop non-Markovian robotics VLA / Path E if desired).
+2. **Pause `./` here (`$0` further spend)** until after Paper 1's grant scaling and `stet-imprint` release (reopening later only for closed-loop non-Markovian robotics VLA / Path E if desired).

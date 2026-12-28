@@ -2,7 +2,7 @@
 
 - **Status:** LOCKED BEFORE ANY PHASE 1 GPU COMPUTE
 - **Date:** 2026-12-25
-- **Repository:** `/Users/peterwei/wokshop/helical-mrope`
+- **Repository:** `.`
 - **Hard Cloud Budget Cap:** `<= $12.00` USD total across all 5 arms + CPU shard prep on Modal (`$4.29/hr` H100; hard per-arm wall cap `1,850s` = `$2.20/arm` -> `<= $11.00` max GPU ceiling)
 
 ---

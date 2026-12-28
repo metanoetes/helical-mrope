@@ -306,9 +306,9 @@ def test_static_textured_frame_has_exact_zero_g_patch_and_decoupled_ruler() -> N
     floors = attn.get_floors()
     betas = attn.get_jacobian_betas()
     assert torch.allclose(floors[:3], torch.zeros(3), atol=1e-7)
-    assert abs(float(floors[3]) - 0.85) < 1e-4
+    assert abs(float(floors[3].detach()) - 0.85) < 1e-4
     assert torch.allclose(betas[:3], torch.ones(3), atol=1e-7)
-    assert float(betas[3]) == 0.0
+    assert float(betas[3].detach()) == 0.0
 
     # 32 identical static frames of rich textured random patches (64 distinct vectors!)
     one_frame = torch.randn(1, 64, 128)

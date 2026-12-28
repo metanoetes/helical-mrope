@@ -1,6 +1,6 @@
 # Diagnostic Follow-Up: Root-Cause Fix for Jacobian Cold-Start Stall (`bw=400`, `$0.00` Apple MPS)
 
-**Companion to (does NOT replace):** [PREREG_JACOBIAN_2DT.md](file:///Users/peterwei/wokshop/helical-mrope/PREREG_JACOBIAN_2DT.md) and [jacobian_2dt_killgate.md](file:///Users/peterwei/wokshop/helical-mrope/results/jacobian_2dt_killgate.md).
+**Companion to (does NOT replace):** [PREREG_JACOBIAN_2DT.md](../PREREG_JACOBIAN_2DT.md) and [jacobian_2dt_killgate.md](../results/jacobian_2dt_killgate.md).
 
 ## 1. Root Cause Diagnosed From Pre-Registered `bw=0` Run
 In the initial pre-registered `1,600`-step run (`bw=0`, full `\beta = 1.0` with `\varepsilon = 10^{-4}` from step 1):
@@ -35,7 +35,7 @@ In the initial pre-registered `1,600`-step run (`bw=0`, full `\beta = 1.0` with 
 
 ## 4. Verified Pole-Free Schedule: Fixed `\beta = 1.0` + Log-Linear `\varepsilon: 50.0 \to 10^{-4}` (`n_eval = 512`/split, All 3 Seeds)
 
-Saved to [jacobian_2dt_eps50_anneal.json](file:///Users/peterwei/wokshop/helical-mrope/results/jacobian_2dt_eps50_anneal.json):
+Saved to [jacobian_2dt_eps50_anneal.json](../results/jacobian_2dt_eps50_anneal.json):
 
 | Metric (`jacobian_helical_frame_qk`, `2,400` steps, `3/3` converged) | `s0` | `s1` | `s2` | **3-Seed Mean ± Std** |
 |---|---:|---:|---:|---:|

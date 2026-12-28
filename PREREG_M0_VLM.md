@@ -1,7 +1,7 @@
 # Pre-Registration: Step M0 — Zero-Shock `T`-Axis M-RoPE Surgery & Native Vision-Clock Diagnostic (`Qwen2.5-VL-3B-Instruct` & `Qwen3-VL-4B-Instruct`)
 
 - **Date:** `2026-12-26`
-- **Repository:** `/Users/peterwei/wokshop/helical-mrope` (disjoint sibling repo; `state-gated-rope`, `gauge-rope`, and `helical-surgery` untouched)
+- **Repository:** `.` (disjoint sibling repo; `state-gated-rope`, `gauge-rope`, and `helical-surgery` untouched)
 - **Target Models (Evaluated Sequentially in 1 H100 Container):**
   1. `Qwen/Qwen2.5-VL-3B-Instruct` (`36L`, `16Q/2KV` GQA, `d_head = 128`, contiguous `mrope_section = [16, 24, 24]`, `rope_theta = 1M`, `qkv_bias = True`, no `qk_norm`, slowest `T` half-wavelength = `80.1` ticks)
   2. `Qwen/Qwen3-VL-4B-Instruct` (`36L`, `32Q/8KV` GQA, `d_head = 128`, interleaved `mrope_section = [24, 20, 20]`, `rope_theta = 5M`, `qk_norm = True`, DeepStack visual features)

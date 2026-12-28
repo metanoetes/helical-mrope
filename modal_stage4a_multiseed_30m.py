@@ -26,7 +26,7 @@ image = (
     modal.Image.debian_slim(python_version="3.11")
     .pip_install("torch==2.5.1", "numpy>=1.26.0")
     .add_local_dir(
-        "/Users/peterwei/wokshop/helical-mrope/helical_mrope",
+        str(Path(__file__).resolve().parent / "helical_mrope"),
         remote_path="/root/helical_mrope",
     )
 )

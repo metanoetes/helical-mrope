@@ -15,8 +15,8 @@ H100 container (`scaledown_window=2`, calibrated all-in rate `$4.30/hr`, expecte
      (both `th=0.06` and matched-budget!).
 
 Usage:
-  MODAL_CONFIG_PATH=/Users/peterwei/wokshop/state-gated-rope/.modal.toml \
-    /Users/peterwei/wokshop/state-gated-rope/.venv/bin/modal run modal_m0_vlm_diagnostic.py
+  modal run modal_m0_vlm_diagnostic.py
+
 """
 
 from __future__ import annotations

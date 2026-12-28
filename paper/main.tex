@@ -1,0 +1,549 @@
+\documentclass[11pt]{article}
+\ifx\XeTeXrevision\undefined
+\pdfoutput=1
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\fi
+\usepackage[margin=0.92in]{geometry}
+\usepackage{amsmath,amssymb,amsfonts,bm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage[section]{placeins}
+
+\hypersetup{colorlinks=true,linkcolor=teal,citecolor=teal,urlcolor=teal}
+
+\title{\textbf{Helical M-RoPE: Proper-Time Transport and Physical KV Eviction for Causal Video World Models}}
+\author{Peter Wei \\ \texttt{peterwei.org}}
+\date{December 2026}
+
+\begin{document}
+\emergencystretch=3.0em
+\maketitle
+
+\begin{abstract}
+{\emergencystretch=3.0em
+Causal video Transformers using Multimodal Rotary Position Embeddings (\texttt{M-RoPE}), \texttt{VideoRoPE}, or \texttt{HoPE} advance temporal phase by wall-clock frame index $t$, causing phase drift, closed-loop visual collapse, and post-pause freezing under variable frame rates ($3{\times}\text{--}4\times$ FPS), idle pauses (\texttt{Pause64}), and long-horizon rollouts ($5{\times}\text{--}6\times$ training length). Offline frequency rescaling (\texttt{YaRN-T}) requires foreknowledge of horizon and frame rate and degrades under non-uniform pauses; fixed-window truncation (\texttt{StreamingLLM} / \texttt{Sink+W}) stabilizes short horizons only by amputating long-range scene memory. We introduce \textbf{Helical M-RoPE}---the causal $2\text{D}{+}T$ specialization of \textbf{Helical Gauge Attention}---combining (i)~a strictly raster-causal ($0.000000$ future-patch leak), patch-matched event clock $C_{f,k}=\sum_{\tau<f} g_{\tau,k}$ with exact $1/K$ FPS-linear mean pooling, (ii)~a \textbf{pole-free Riemannian Jacobian dwell measure} $b_{f,p,k}=\log(g_{f,p,k}+\varepsilon)$ ($\varepsilon: 50 \to 10^{-4}$) folded at zero extra channel or FLOP cost into the four existing 14-bit Dekker double-\texttt{bf16} helical coordinates inside QK-only attention, and (iii)~a \textbf{role-split 2-tier KV layout} pairing event-clock archive groups with fixed $O(1)$ local sliding-window rulers ($W{=}4, W{=}2$) via fused \texttt{FlexAttention}. Because near-static patches ($g_{f,p,k} \le \tau$) receive vanishing Jacobian weight, they are \textbf{physically evicted in-place from the KV cache} with zero 4D attention mask at decode time ($1.14{\times}10^{-5}$ \texttt{fp32} parity). Across five real-video corpora ($>6.2\text{M}$ tokenized frames spanning \texttt{DROID}, continuously moving wrist camera \texttt{UC Berkeley RPT}, natural YouTube actions \texttt{UCF-101}, \texttt{UT Austin MUTEX}, and native $256{\times}256$ \texttt{DROID}) and $30\text{M} \to 82\text{M} \to 197\text{M}$ scale: (1)~on unconditional $81.8\text{M}$ \texttt{DROID} (3 seeds), \texttt{Jacobian (2-tier)} sweeps $3/3$ seeds over matched \texttt{M-RoPE (2-tier)} across $3\times$ FPS, $6\times$ horizon, strict occlusion re-exposure (\texttt{Mid-ReExp 24+}), and $17.5\times$ lower \texttt{Pause64} drift ($+0.058$ vs.\ $+1.017$), evicting $89.1\%$ KV at $\mathrm{KL}=0.0012$ ($0.00014$ at $\tau{=}0.005$); (2)~on moving wrist-camera \texttt{UC Berkeley RPT} (3 seeds, $48$ closed-loop rollouts), \texttt{Jacobian (2-tier)} sweeps $3/3$ seeds on every teacher-forced axis ($\#1$ ID $2.331$, $12.5\times\downarrow$ \texttt{Pause64} drift) and $86.6\%$-evicted \texttt{Jacobian (2-tier)} ($13.4\%$ KV) ranks $\#1$ overall on closed-loop RGB rollouts ($22.74\text{ dB} / 14.89\text{ dB}$ Mot-PSNR / $0.8046\text{ SSIM}_{11} / 0.1319\text{ LPIPS}$), beating both dense and \texttt{Sink+W} baselines; (3)~on action-conditioned $4.05\text{M}$-frame \texttt{DROID} ($81.9\text{M}$ 3-seed $\to$ $197\text{M}$ $d_{\mathrm{head}}{=}128$), \texttt{Jacobian (2-tier)} eliminates $5\text{ fps}$ $3.2\text{s}$ \texttt{Pause64} trajectory freezing ($0/32$ vs.\ $11\text{--}15/32$ exact freezes, canonical Kinetics-400 3D FVD $100.0\text{--}104.3$ vs.\ $131.5\text{--}133.2$ including \texttt{Sink+W}), amortizes compiled training overhead from $+44\%$ down to $+14.2\%$ at $197\text{M}$, and sets overall dataset records on unbiased $n{=}128, K{=}1$ \texttt{DINOv2} appearance $\mathrm{MMD}^2{\times}10^3$ ($1.80$ at $11.6\%$ KV) and motion-region PSNR ($13.36\text{ dB}$); (4)~on real trained $197\text{M}$ weights ($7.5\%$ live KV) on H100 GPUs, physical KV compaction delivers $2.15\times$ measured contiguous decode speedup ($2.70\times$ simulated paged roofline; $6.47{\times}\text{--}11.02\times$ VRAM cut) at $65.5\text{k}$ tokens, stacking analytically to $19.5{\times}\text{--}28.1\times$ with hybrid \texttt{FP8+BF16} Dekker quantization ($0.99965$ cosine); and (5)~native $256{\times}256$ ($24.6\text{k}\text{--}36.9\text{k}$ tokens) exposes a clean design law in which 1-tier \texttt{Helical} sweeps dense long-horizon quality ($+4.03/{+}6.96\text{ dB}$ over dense baselines) while 2-tier \texttt{Jacobian} dominates \texttt{Pause64} ($\#1$ FVD $86.0$ at $4.8\%$ KV) and VRAM ($5.83\times$ cut) but requires post-convergence $\varepsilon$-annealing at $16{\times}16$ patch density.\par}
+\end{abstract}
+
+\section{Introduction}
+Autoregressive video world models must simultaneously track crisp frame-to-frame local motion, generalize zero-shot across camera frame rates and idle intervals, and recall occluded scene elements across hundreds of frames within bounded KV-cache memory. Existing temporal positional encodings inside $2\text{D}{+}T$ Transformers---standard \texttt{M-RoPE}~\cite{wang2024qwen2vl}, low-frequency \texttt{VideoRoPE}~\cite{wei2025videorope}, and hybrid high-frequency \texttt{HoPE}~\cite{chen2025hope}---all inherit the same wall-clock assumption from 1D RoPE~\cite{su2024roformer}: temporal phase increments by $+1$ per frame regardless of whether anything in the scene changed.
+
+Wall-clock indexing fails along two coupled axes:
+\begin{enumerate}
+\item \textbf{Sampling-rate and pause non-invariance:} Recording the exact same physical motion at $3\times$ higher FPS advances temporal phase $3\times$ faster; pausing for $64$ idle frames pushes pre-pause memories $64$ ticks further away. Offline rescaling (\texttt{YaRN-T}~\cite{peng2023yarn}) requires knowing target length or FPS upfront and cannot handle non-uniform pauses; fixed-window truncation (\texttt{StreamingLLM}~\cite{xiao2024streamingllm}, \texttt{Sink+W}) prevents rotary overflow only by discarding all history beyond window $W$, erasing occlusion re-exposure and pre-pause trajectory context.
+\item \textbf{Redundancy inflation (the measure problem):} Even if a data-dependent event clock freezes temporal phase during a $64$-frame pause ($\Delta C_f \approx 0$), discrete softmax attention sums over tokens uniformly: $64$ duplicate static frames placed at identical proper time $C_f$ receive $64\times$ the voting mass of a single transient event. Consequently, naively deleting static tokens from a non-measure-weighted event clock induces severe distributional shift ($\mathrm{KL} \approx 0.09\text{--}0.26$).
+\end{enumerate}
+
+Building on the 1D Abelian Helical State-Gated RoPE framework~\cite{wei2026helical}---as the causal $2\text{D}{+}T$ specialization of \textbf{Helical Gauge Attention}---we resolve both failure modes inside unmodified FlashAttention~\cite{dao2023flashattention2,shah2024flashattention3} and \texttt{FlexAttention}~\cite{dong2024flexattention}. Our contributions are:
+\begin{enumerate}
+\item \textbf{Strictly Raster-Causal $2\text{D}{+}T$ Event Clock \& Role-Split 2-Tier Architecture (\S\ref{sec:method}):} We replace wall-clock $t$ with a patch-matched causal EMA novelty clock $C_{f,k} = \sum_{\tau < f} g_{\tau,k}$ using $1/K$ FPS-linear mean pooling ($0.000000$ intra-frame future-patch leak) and partition KV groups into event-clock archive groups ($h_k \in \{0,1\}$) paired with two fixed $O(1)$ local sliding-window rulers ($h_k{=}2: W{=}4$, $h_k{=}3: W{=}2$)---using $-0.09\%$ to $-0.36\%$ \emph{fewer} parameters than matched baselines across all $81.8\text{M}$, $197\text{M}$, and WGMMA-aligned $30.2\text{M}$ models ($+0.11\%$ in earlier unaligned $d_{\mathrm{ff}}{=}1576$ $30.2\text{M}$ runs).
+\item \textbf{Zero-Channel-Cost Riemannian Jacobian Measure \& Exact Physical KV Eviction (\S\ref{sec:jacobian}--\S\ref{sec:physkv}):} Viewing causal attention as a continuous proper-time integral motivates a per-patch log-measure bias $b_{f,p,k} = \beta^{\mathrm{jac}}_k \log(g_{f,p,k}+\varepsilon)$ folded directly into the key side of the four existing 14-bit Dekker~\cite{dekker1971floating} helical channels ($0$ extra channels or FLOPs, QK-only transport). Pole-free log-linear annealing ($\varepsilon: 50 \to 10^{-4}$) eliminates cold-start stalls and converts vanishing static weights ($g_{f,p,k} \le \tau$) into zero-mask in-place physical KV compaction ($1.14{\times}10^{-5}$ \texttt{fp32} parity, $84\%\text{--}93\%$ eviction at $\mathrm{KL} = 0.0003\text{--}0.0151$).
+\item \textbf{Component Ablations, Multi-Seed Scale-Up, \& 5-Corpus Cross-Domain Validation (\S\ref{sec:exps}--\S\ref{sec:highres}):} Across $>6.2\text{M}$ tokenized real video frames (\texttt{DROID}~\cite{khazatsky2024droid}, moving wrist camera \texttt{UC Berkeley RPT}~\cite{radosavovic2023rpt}, natural YouTube actions \texttt{UCF-101}~\cite{soomro2012ucf101}, \texttt{UT Austin MUTEX}~\cite{shah2023mutex}, and native $256{\times}256$ \texttt{DROID}), we ablate every architectural choice and report 3-seed confidence intervals on $30.2\text{M}$ \texttt{DROID}, $81.8\text{M}$ \texttt{DROID}, $81.9\text{M}$ action-conditioned \texttt{DROID}, and $30.1\text{M}$ moving wrist-camera \texttt{UC Berkeley RPT}, plus $197\text{M}$ ($d_{\mathrm{head}}{=}128$) and native $256{\times}256$ ($16{\times}16$ patch) scale-up studies against \texttt{M-RoPE}, \texttt{HoPE}, \texttt{VideoRoPE}-style low-frequency $T$, oracle \texttt{YaRN-T}, and matched \texttt{Sink(2)+W} baselines, alongside candid failure-boundary audits.
+\item \textbf{Closed-Loop Multi-Axis Pareto Rollouts \& Real Trained-Weight H100 Speedups (\S\ref{sec:action}--\S\ref{sec:systems}):} Using canonical Kinetics-400 3D FVD~\cite{unterthiner2019fvd,tran2018r2plus1d}, unbiased $n{=}128, K{=}1$ \texttt{DINOv2} appearance $\mathrm{MMD}^2$, motion-region PSNR, and freeze-rate diagnostics, \texttt{Jacobian (2-tier)} eliminates $5\text{ fps}$ $3.2\text{s}$ \texttt{Pause64} trajectory freezing ($0/32$ vs.\ $11\text{--}15/32$ exact freezes, FVD $100.0\text{--}104.3$ vs.\ $131.5\text{--}133.2$), tops 3-seed moving-camera rollouts ($48$ rollouts, $22.74\text{ dB}$ at $13.4\%$ KV), and reaches overall record appearance $\mathrm{MMD}^2{\times}10^3 = 1.80$ ($11.6\%$ KV) and motion-region PSNR $13.36\text{ dB}$ ($14.7\%$ KV) at $197\text{M}$. On H100 GPUs with \texttt{torch.compile} + \texttt{CUDAGraph} decode, real trained $197\text{M}$ weights ($7.5\%$ live KV) achieve $2.15\times$ measured contiguous batched speedup ($2.70\times$ simulated paged roofline; $1.53{\times}/1.97\times$ at $82\text{M}$) and $19.5{\times}\text{--}28.1\times$ analytical stacked VRAM compression with hybrid \texttt{FP8+BF16} Dekker quantization ($0.99965$ cosine at $65.5\text{k}$).
+\end{enumerate}
+
+\section{Related Work}
+\label{sec:related}
+\textbf{Positional encodings and content-adaptive temporal decay.} Rotary Position Embeddings (RoPE)~\cite{su2024roformer} encode relative offsets via 2D rotations, extended to $2\text{D}{+}T$ vision-language streams by \texttt{M-RoPE}~\cite{wang2024qwen2vl}. For long-horizon extrapolation, \texttt{YaRN}~\cite{peng2023yarn} rescales rotary frequencies offline using a known target horizon $L$, \texttt{VideoRoPE}~\cite{wei2025videorope} allocates lower temporal frequencies with diagonal spatial layout, and \texttt{HoPE}~\cite{chen2025hope} drops low-frequency temporal components to remove long-term decay; all three remain anchored to wall-clock frame index $t$. Content-dependent indexing has been explored in 1D text via \texttt{CoPE}~\cite{golovneva2024cope} (which requires $O(T^2)$ query-dependent position tables) and Forgetting Transformers (\texttt{FoX})~\cite{lin2025fox} (which apply additive log-decay biases requiring custom kernels). Helical State-Gated RoPE~\cite{wei2026helical} showed in 1D that a monotonic event clock and helical exponential damping can be packed into four 14-bit Dekker~\cite{dekker1971floating} channels inside unmodified FlashAttention; our work lifts this to strictly raster-causal $2\text{D}{+}T$ video, introduces the key-folded Riemannian Jacobian dwell measure enabling near-lossless physical KV deletion, and pairs event-clock archives with $O(1)$ local rulers.
+
+\textbf{KV-cache eviction and compression.} Fixed-window \texttt{StreamingLLM}~\cite{xiao2024streamingllm} bounds memory by keeping initial sink tokens and a sliding window $W$, sacrificing long-range recall beyond $W$. Post-hoc importance eviction methods such as \texttt{H2O}~\cite{zhang2023h2o} and \texttt{SnapKV}~\cite{li2024snapkv} track accumulated attention scores after pretraining to prune low-score keys, which introduces retroactive scoring overhead and unavoidable distribution shift under high eviction ratios. By contrast, Helical M-RoPE's Jacobian log-measure is trained end-to-end inside a write-once KV cache, driving near-static patches ($g_{f,p,k} \le \tau$) to vanishing softmax mass so they can be dropped immediately at frame completion with $\mathrm{KL} \approx 10^{-3}$ and zero attention mask, complementing systems-level block management such as \texttt{PagedAttention}~\cite{kwon2023vllm}.
+
+\textbf{Discrete autoregressive video world models.} Autoregressive next-token video world models tokenize RGB frames via discrete VQ codebooks such as \texttt{aMUSEd}~\cite{patil2024amused} and train causal spatiotemporal Transformers---including \texttt{Genie}~\cite{bruce2024genie} and \texttt{iVideoGPT}~\cite{wu2024ivideogpt}---to roll out interactive trajectories. Because discrete tokens per frame ($P{=}64\text{--}256$) multiply sequence lengths rapidly, wall-clock temporal drift and quadratic KV growth become acute bottlenecks across variable FPS, idle pauses, and multi-hundred-frame rollouts.
+
+\section{Method: Helical M-RoPE \& Free Dekker Jacobian}
+\label{sec:method}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1_method_jacobian.pdf}
+\caption{\textbf{(A)} Role-split 2-tier Helical M-RoPE architecture: archive KV groups ($h_k \in \{0,1\}$) combine a strictly raster-causal event clock $C_{f,k}$ with 14-bit Dekker key-folded Jacobian dwell weights $\log(g_{f,p,k}+\varepsilon)$ and zero-mask in-place physical KV compaction, while local ruler KV groups ($h_k{=}2: W{=}4$, $h_k{=}3: W{=}2$) hold fixed $WP$ sliding buffers via \texttt{FlexAttention}. \textbf{(B)} Measured $\mathrm{KL}(\text{Dense} \parallel \text{Evicted})$ vs.\ physically evicted KV percentage across all four $128{\times}128$ corpora and scales (\texttt{DROID} $82\text{M}$ 3-seed \& $197\text{M}$, \texttt{UCF-101} $1.5\text{k}$ threshold sweep, \texttt{MUTEX}, and 3-seed moving wrist camera \texttt{berkeley\_rpt}): Jacobian dwell weighting cuts eviction KL by $16{\times}\text{--}323\times$ vs.\ non-Jacobian \texttt{Helical (1-tier)}.}
+\label{fig:method}
+\end{figure}
+
+\subsection{Strictly Raster-Causal Patch-Matched Event Clock}
+Consider a discrete autoregressive video stream of $F$ frames with $P = H_p \times W_p$ spatial patch tokens per frame ($P = 8 \times 8 = 64$ at $128{\times}128$ resolution using the frozen \texttt{aMUSEd} VQ codebook~\cite{patil2024amused}, $V{=}8{,}192$; and $P = 16 \times 16 = 256$ in our $256{\times}256$ training throughput benchmark). Let $x_{f,p} \in \mathbb{R}^{d_{\mathrm{model}}}$ denote the \texttt{RMSNorm}-normalized attention input (\texttt{norm1(x)}) at frame $f \in \{0,\dots,F-1\}$ and spatial patch $p \in \{0,\dots,P-1\}$. For each KV head group $k \in \{0,\dots,H_{kv}-1\}$, a lightweight linear probe projects $L_2$-normalized patch features $u_{f,p,k} \in S^{d_g-1}$ ($d_g{=}32$) and maintains a per-patch causal exponential moving average along the frame axis with pre-sequence initialization $S_{-1,p,k} = \mathbf{0}$ and bounded decay $\gamma_k = 0.95\,\sigma(\cdot) \in (0, 0.95)$:
+\begin{align}
+S_{-1,p,k} &= \mathbf{0}, \qquad S_{f,p,k} = \gamma_k S_{f-1,p,k} + (1-\gamma_k)\,u_{f,p,k}, \label{eq:ema}\\
+\nu_{f,p,k} &= \operatorname{clip}\!\left(1 - \frac{\langle u_{f,p,k}, S_{f-1,p,k}\rangle}{\sqrt{\|S_{f-1,p,k}\|_2^2 + 10^{-6}}},\, 0,\, 2\right), \label{eq:novelty}
+\end{align}
+so at $f{=}0$, $\nu_{0,p,k} = 1$ and $S_{0,p,k} = (1-\gamma_k)u_{0,p,k}$. Using a learnable per-group dead-zone $\tau_k = \operatorname{softplus}(\beta_k)$ (initialized at $0.06$ to reject VQ/compression flicker), a gain $\kappa_k = \operatorname{softplus}(\alpha_k)$, and an optional per-group floor $\phi_k \in [0, 1)$ (strictly hard-masked to $\phi_k \equiv 0$ on archive memory groups $h_k \in \{0,1\}$ so idle pauses never leak ticks), we define per-patch novelty $g_{f,p,k}$ and frame-level mean-pooled event increment $g_{f,k}$:
+\begin{align}
+g_{f,p,k} &= \phi_k + (1-\phi_k)\tanh\!\big(\kappa_k \operatorname{ReLU}(\nu_{f,p,k}-\tau_k)\big), \label{eq:gpatch}\\
+g_{f,k} &= \phi_k + (1-\phi_k)\tanh\!\left(\kappa_k \cdot \frac{1}{P}\sum_{p=0}^{P-1} \operatorname{ReLU}(\nu_{f,p,k}-\tau_k)\right). \label{eq:gframe}
+\end{align}
+\textbf{Exact $1/K$ FPS-linear pooling and zero future-patch leak:} Mean pooling scales linearly with changed-patch fraction (unlike RMS or $\max$/LSE pooling, which compress small motion steps as $1/\sqrt{K}$ and degrade FPS invariance; ablated in \S\ref{sec:ablations}). Crucially, in raster-causal autoregressive training and decoding, patch $p{=}0$ of frame $f$ cannot observe future patches $p'{>}0$ of frame $f$. We therefore drive frame $f$'s temporal rotary coordinate with the \textbf{1-frame-lagged strictly raster-causal event clock}
+\begin{equation}
+C_{f,k} = \sum_{t=0}^{f-1} g_{t,k} \qquad (C_{0,k} = 0), \label{eq:clock}
+\end{equation}
+broadcast uniformly across all $P$ patches of frame $f$. This guarantees (i)~exact $0.000000$ intra-frame future-patch leak (verified by perturbation unit tests), (ii)~\emph{intra-frame identity} ($\Delta C = 0$ within frame $f$, preserving undistorted 2D $(H,W)$ spatial RoPE), and (iii)~monotonic causal ordering ($C_{m,k} \ge C_{n,k}$ for $m \ge n$). Meanwhile, per-patch mass $g_{f,p,k}$ depends strictly on $x_{f,p}$ and completed prior-frame EMA $S_{f-1,p,k}$, preserving $0.000000$ causality while enabling selective token-level retention inside partially moving frames.
+
+\subsection{Free Key-Folded Riemannian Jacobian Inside 14-Bit Dekker Channels}
+\label{sec:jacobian}
+Viewing causal attention along proper time $\tau$ as a continuous damped propagator,
+\[\int e^{-\lambda_k(\tau_q-\tau)} \exp\!\big(\langle q, k(\tau)\rangle\big)\,v(\tau)\,d\tau,\]
+discretizing via change of variables $d\tau = g\,dt$ introduces a dwell density $g$ that acts inside softmax as an additive key-only log-measure bias. In our raster-causal $2\text{D}{+}T$ stream with token indices $m=(f_m, p_m)$ and $n=(f_n, p_n)$, temporal phase $C_{f,k}$ advances frame-synchronously (Eq.~\ref{eq:clock}) to preserve 2D intra-frame identity, while the log-measure bias uses the unlagged \textbf{per-patch} novelty $g_{f_n,p_n,k}$ (Eq.~\ref{eq:gpatch}) as a spatio-temporal dwell density:
+\begin{equation}
+b_{n,k} = \beta^{\mathrm{jac}}_k \log(g_{f_n,p_n,k} + \varepsilon), \qquad \beta^{\mathrm{jac}}_k = \begin{cases} 1 & \text{archive groups } h_k \in \{0,1\}, \\ 0 & \text{local ruler groups } h_k \in \{2,3\}. \end{cases} \label{eq:jac}
+\end{equation}
+Instead of allocating an $O(T^2)$ attention bias matrix or extra head channels, we fold $b_{n,k}$ directly into the existing 4-channel 14-bit Dekker~\cite{dekker1971floating} double-\texttt{bf16} helical split~\cite{wei2026helical}. Keeping all spatial $(H,W)$ M-RoPE planes intact and trimming only 2 temporal planes ($60{+}4{=}64$ with $(T,H,W){=}(6,12,12)$ vs.\ baseline $(8,12,12)$; or $124{+}4{=}128$ with $(22,20,20)$ vs.\ $(24,20,20)$), define learned damping $\lambda_k = \operatorname{softplus}(\eta_k)$, Dekker constant $s_{\mathrm{bf16}} = 181/64 = 2.828125$ for $d_{\mathrm{head}}{=}64$ ($s_{\mathrm{bf16}} = 4.0$ for $d_{\mathrm{head}}{=}128$), $z_{\mathrm{scale}} = \sqrt{d_{\mathrm{head}}} / s_{\mathrm{bf16}}$, and content query rescale $q_{\mathrm{scale}} = \sqrt{d_{\mathrm{head}} / (d_{\mathrm{head}} - 4)}$:
+\begin{equation}
+z^{(q)}_{m,k} = \lambda_k C_{f_m,k}\,z_{\mathrm{scale}}, \qquad z^{(k)}_{n,k} = \big(\lambda_k C_{f_n,k} + b_{n,k}\big)\,z_{\mathrm{scale}}, \label{eq:dekker_z}
+\end{equation}
+split into high/low \texttt{bf16} parts $z_{\mathrm{hi}} = \operatorname{bf16}(z)$ (with straight-through gradient) and $z_{\mathrm{lo}} = \operatorname{bf16}(z - \operatorname{fp32}(z_{\mathrm{hi}}))$ (detached, so $\partial(z_{\mathrm{hi}}+z_{\mathrm{lo}})/\partial z = 1$). Appending the four Dekker coordinates to the $q_{\mathrm{scale}}$-rescaled rotary content vectors,
+$\tilde{q}_{m,k} = \big[q_{\mathrm{scale}} R_{\mathrm{2D+T}}(C_{f_m,k})q_{m,k},\; -z^{(q)}_{\mathrm{hi}},\, s_{\mathrm{bf16}},\, -z^{(q)}_{\mathrm{lo}},\, s_{\mathrm{bf16}}\big]$
+and
+$\tilde{k}_{n,k} = \big[R_{\mathrm{2D+T}}(C_{f_n,k})k_{n,k},\; s_{\mathrm{bf16}},\, z^{(k)}_{\mathrm{hi}},\, s_{\mathrm{bf16}},\, z^{(k)}_{\mathrm{lo}}\big]$,
+unmodified FlashAttention dot-product scaling $1/\sqrt{d_{\mathrm{head}}}$ evaluates identically (up to 14-bit Dekker rounding in \texttt{bf16}) to:
+\begin{equation}
+\frac{\langle \tilde{q}_{m,k}, \tilde{k}_{n,k}\rangle}{\sqrt{d_{\mathrm{head}}}} = \frac{\langle R_{\mathrm{2D+T}}(C_{f_m,k})q_{m,k},\; R_{\mathrm{2D+T}}(C_{f_n,k})k_{n,k}\rangle}{\sqrt{d_{\mathrm{head}}-4}} - \lambda_k\big(C_{f_m,k} - C_{f_n,k}\big) + b_{n,k}, \label{eq:exact_logit}
+\end{equation}
+using \textbf{zero extra channels, zero extra attention FLOPs, and a write-once immutable KV cache}. Across all video world-model experiments, we use QK-only helical transport (\texttt{value\_mode="none"}, unrotated $V$, directly compatible with MLA absorption), which outperformed rotated temporal values (\texttt{value\_mode="tslice"}) on optimization reliability ($3/3$ vs.\ $2/3$ seeds in our synthetic kill-gate diagnostic, \S\ref{sec:ablations}).
+
+\textbf{Pole-free log-linear $\varepsilon$-annealing:} At random initialization, $g_{f,p,k} \approx 0$ on static patches would immediately push $\log(g_{f,p,k} + 10^{-4}) = -9.21$, starving early induction-head gradients ($1/3$ seeds converge without annealing; \S\ref{sec:ablations}). Annealing a zero-recompile persistent-false buffer $\varepsilon(t)$ log-linearly from $\varepsilon_0 = 50.0 \to 10^{-4}$ over the first $20\%$ of training steps starts with a flat uniform measure ($\log(50+g)-\log(50) \approx 0$) and smoothly sharpens into a near-exact dwell measure once representations stabilize.
+
+\subsection{Role-Split 2-Tier Architecture \& Zero-Mask Physical KV Compaction}
+\label{sec:physkv}
+Across our ablation ladder (\S\ref{sec:ablations}), asking a single archive tier to preserve both long-range occlusion memory and crisp 1-frame moving-camera grounding induces a tension between slow event gating and local pixel advection. We evaluate two matched KV-group layouts ($H_{kv}=4$):
+\begin{itemize}
+\item \textbf{1-Tier (\texttt{w2}) layout:} Three full-history KV groups ($h_k \in \{0,1,2\}$) plus one fixed $W{=}2$-frame sliding-window ruler ($h_k{=}3$). Used identically by \texttt{M-RoPE (w2)}, \texttt{HoPE (w2)}, \texttt{VideoRoPE* (w2)}, and non-Jacobian \texttt{Helical (1-tier)} ($\beta^{\mathrm{jac}}_k{=}0$).
+\item \textbf{Role-split 2-Tier (\texttt{2-tier}) layout:} Two zero-floor ($\phi_k \equiv 0$) event-clock archive groups ($h_k \in \{0,1\}$, $\beta^{\mathrm{jac}}_k{=}1$) paired with two local sliding-window rulers ($h_k{=}2: W{=}4$ frames, $h_k{=}3: W{=}2$ frames), strictly benchmarked against matched \texttt{M-RoPE (2-tier)} sharing the identical $(W{=}4, W{=}2)$ ruler allocation. Local rulers use shape-cached \texttt{FlexAttention} \texttt{BlockMask} during training and fixed $WP$ contiguous sliding buffers ($W{-}1$ completed prior frames plus the current frame in progress, $O(1)$ memory) during autoregressive decode.
+\end{itemize}
+
+\textbf{In-place zero-mask physical KV compaction:} During autoregressive decoding, in-progress patches $p \in \{0,\dots,P-1\}$ of frame $f$ write directly into contiguous archive buffer slots $[L_{\mathrm{arch}} + p]$ and attend over $[:L_{\mathrm{arch}} + p + 1]$ with \texttt{attn\_mask=None} (native FlashDecoding, zero \texttt{torch.cat}, zero 4D mask). When frame $f$ completes ($p = P{-}1$), tokens with $g_{f,p,k} \le \tau$ (default $\tau{=}0.05$, $W_{\mathrm{prot}}{=}0$ for Jacobian; frame $f{=}0$ unconditionally retained) are compacted out in-place and $L_{\mathrm{arch}}$ advances only by the count of kept active patches. For batched $B{>}1$ contiguous un-paged decode, ragged buffer tails $[L_{\mathrm{arch}}[b] : L_{\max}]$ are masked with a finite Dekker sentinel ($-2048.0$ in channel $-3$, tightening $L_{\max}$ every $16$ frames) so attention still executes mask-free. Non-Jacobian \texttt{Helical (1-tier)} protects recent frames ($W_{\mathrm{prot}}{=}4$ on robotics corpora, $W_{\mathrm{prot}}{=}1$ on \texttt{UCF-101}), whereas Jacobian training suppresses $g_{f,p,k} \le \tau$ natively at $W_{\mathrm{prot}}{=}0$, matching masked eviction to $1.14{\times}10^{-5}$ (\texttt{fp32}) and dense full-history attention to $\mathrm{KL} \approx 0.0003\text{--}0.0151$.
+
+\section{Experimental Setup}
+\label{sec:setup}
+\textbf{Datasets ($>6.2\text{M}$ tokenized real video frames across five corpora/resolutions):} Frames are tokenized with the frozen \texttt{aMUSEd-256} VQ-VAE ($V{=}8{,}192$)~\cite{patil2024amused} at $8{\times}8 = 64$ tokens/frame ($128{\times}128$) and natively at $16{\times}16 = 256$ tokens/frame ($256{\times}256$):
+(1)~\textbf{\texttt{DROID}}~\cite{khazatsky2024droid}: $836{,}171$ real $15\text{ fps}$ manipulation frames ($2{,}832$ episodes), trained at $5\text{ fps}$ ($\text{stride}{=}3$, $F_{\mathrm{train}}{=}24, T_{\mathrm{train}}{=}1{,}536$), expanded to $4.05\text{M}$ frame-aligned proprioceptive action-conditioned frames ($14{,}037$ episodes) at $81.9\text{M}$ and $197\text{M}$ scale (\S\ref{sec:action}) and $1.29\text{M}$ native $256{\times}256$ frames ($4{,}408$ episodes, VQ PSNR $24.14\text{ dB}$, \S\ref{sec:highres});
+(2)~\textbf{\texttt{UC Berkeley RPT}}~\cite{radosavovic2023rpt}: $392{,}578$ frames ($906$ continuously moving wrist-camera \texttt{hand\_image} episodes at $30\text{ fps}$, VQ PSNR $27.32\text{ dB}$), trained at $10\text{ fps}$ ($\text{stride}{=}3$) across 3 seeds;
+(3)~\textbf{\texttt{UCF-101}}~\cite{soomro2012ucf101} (Split 1, non-robotics YouTube actions): $659{,}498$ frames ($2{,}400$ train / $600$ val clips at $25\text{ fps}$, VQ PSNR $21.51\text{ dB}$, flicker $3.34\%$), trained at $8.33\text{ fps}$ ($\text{stride}{=}3$); and
+(4)~\textbf{\texttt{UT Austin MUTEX}}~\cite{shah2023mutex}: $361{,}883$ frames ($1{,}498$ exterior episodes at $20\text{ fps}$, VQ PSNR $18.45\text{ dB}$), trained at $5\text{ fps}$ ($\text{stride}{=}4$).
+
+\textbf{Models, short names, \& matched baselines:} We train across three parameter scales---$30.1\text{M}$ ($8\text{L}$, $d{=}512$, $H_q{=}8$, $H_{kv}{=}4$, $d_{\mathrm{head}}{=}64$), $81.8\text{M}$ ($12\text{L}$, $d{=}768$, $H_q{=}12$, $H_{kv}{=}4$, $d_{\mathrm{head}}{=}64$), and $197\text{M}$ ($16\text{L}$, $d{=}1024$, $H_q{=}8$, $H_{kv}{=}4$, $d_{\mathrm{head}}{=}128$)---and benchmark real trained-weight H100 systems speedups at both $82\text{M}$ and $197\text{M}$. All arms share identical \texttt{SwiGLU} MLPs, per-head QK-RMSNorm, and $\text{rope\_base}{=}10{,}000$; Helical/Jacobian arms use $-0.09\%$ to $-0.36\%$ \emph{fewer} parameters than baselines across all $81.8\text{M}$, $197\text{M}$, and WGMMA-aligned $30.1\text{M}$ models, and $+0.11\%$ ($30.19\text{M}$ vs.\ $30.16\text{M}$, $d_{\mathrm{ff}}{=}1576$) in earlier unaligned $30.2\text{M}$ Seed-42 runs (Appendix Table~\ref{tab:arch}). For table readability, we denote canonical configurations as:
+\texttt{M-RoPE (w2)} (\texttt{standard\_mrope\_w2ruler}),
+\texttt{HoPE (w2)} (\texttt{hope\_hybrid\_t\_w2ruler}, zeroing the bottom half of $T$ frequencies per~\cite{chen2025hope}),
+\texttt{VideoRoPE* (w2)} (\texttt{videorope\_lowfreq\_w2ruler}, a \texttt{VideoRoPE}-style $4\times$ lower interleaved temporal frequency band \texttt{inv\_freq\_t/4} without diagonal spatial remapping~\cite{wei2025videorope}),
+\texttt{M-RoPE (2-tier)} (\texttt{standard\_mrope\_2tier\_w4}, matched $W{=}4, W{=}2$ rulers),
+offline oracle \texttt{YaRN-T} ($s\in\{3,6\}$, $m_{\mathrm{scale}}\in\{0,1\}$),
+\texttt{Sink(2)+W(22)} ($L_{\mathrm{train}}$-matched \texttt{StreamingLLM}~\cite{xiao2024streamingllm}),
+\texttt{Helical (1-tier)} (\texttt{naive\_helical\_mean\_rot}), and
+\texttt{Jacobian (2-tier)} (\texttt{jacobian\_helical\_2tier\_w4}).
+Full optimizer, learning-rate, step-count, and evaluation clip counts are listed in Appendix Table~\ref{tab:hyperparams}.
+
+\textbf{Evaluation protocol (Evals A--E):} All models train at $F_{\mathrm{train}}{=}24$ frames and are evaluated strictly zero-shot on: (A)~\textbf{ID} ($24\text{f}$ at train FPS, $64$ clips); (B)~\textbf{$3\times$/$4\times$ FPS} (native high-FPS rate shift, $64$ clips); (C)~\textbf{$6\times$ Horizon ($144\text{f}$, $9{,}216$ tokens, $48$ clips)} split into Overall (\texttt{Ov}), Changed (\texttt{Ch}), Static (\texttt{St}), strict non-sink occlusion re-exposure (\textbf{\texttt{Mid-ReExp 24+}}: patches changing against both $f{-}1$ and $f{-}2$ to filter 1-frame A-B-A flicker that previously appeared in non-sink frames $[2, f{-}24)$), and \texttt{Non-ReExp Ch}; (D)~\textbf{\texttt{Pause64}} ($64$ clips with $64$ repeated static frames inserted after frame $12$, measuring immediate post-pause resume shock \texttt{f76 Ch} and post-pause drift $\Delta_{\mathrm{all}}$ vs.\ unpaused ID); and (E)~\textbf{KV eviction} ($\tau{=}0.05$, $16$ clips) against equal-KV and \texttt{Sink(2)+W(22)} baselines.
+
+\section{Results}
+\label{sec:exps}
+
+\subsection{Component Ablations: Ruler Control, Pooling, 2-Tier Rescue, \& Annealing}
+\label{sec:ablations}
+Before multi-seed scaling, we isolated each design element across matched $30.2\text{M}$ \texttt{DROID} arms ($1{,}600$ steps, Seed~42; Table~\ref{tab:ablations}) and a 3-seed synthetic $2\text{D}{+}T$ \texttt{visual\_kv\_overwrite} kill-gate:
+\begin{enumerate}
+\item \textbf{Local ruler confounder control:} Adding a single $W{=}2$ local ruler to global \texttt{M-RoPE} slashes $144\text{f}$ Ov from $2.621 \to 1.368$ (and \texttt{HoPE} $2.765 \to 1.379$), proving every event-clock arm must be compared against matched-ruler baselines rather than global RoPE.
+\item \textbf{Mean vs.\ RMS pooling \& rotated vs.\ \texttt{T-NoPE} vault:} Replacing RMS pooling with $1/K$ FPS-linear mean pooling improves $3\times$ FPS \texttt{Ch} ($3.893 \to 3.816$), $144\text{f}$ \texttt{Ch} ($3.849 \to 3.768$), and \texttt{Pause64} $\Delta_{\mathrm{all}}$ ($+0.225 \to +0.093$); keeping rotating temporal phase on the vault group ($h_k{=}0$) beats \texttt{T-NoPE} on \texttt{Mid-ReExp 24+} ($2.820$ vs.\ $2.844$).
+\item \textbf{2-Tier Jacobian static rescue \& $W_{\mathrm{prot}}{=}0$ fidelity:} A 1-tier Jacobian model degrades on $144\text{f}$ static patches (\texttt{St} $= 1.115$ vs.\ $0.568$) because post-arm-overwrite static tokens suffer singleton-key dilution. Adding the second $W{=}4$ local ruler (\texttt{Jacobian (2-tier)}) cuts \texttt{144f St} to $0.662$ ($0.416{\pm}0.032$ 3-seed mean at $82\text{M}$) while holding $88.1\%$ physical KV eviction at $\mathrm{KL} = 0.0012$ with $W_{\mathrm{prot}}{=}0$---versus $\mathrm{KL} = 0.528$ ($W_{\mathrm{prot}}{=}0$) to $0.105$ ($W_{\mathrm{prot}}{=}4$) for non-Jacobian \texttt{Helical (mean + T-NoPE)}, and $\mathrm{KL} = 0.359$ ($W_{\mathrm{prot}}{=}0$) for \texttt{Helical (1-tier)}.
+\item \textbf{Pole-free $\varepsilon$-annealing \& QK-only transport (synthetic kill-gate):} On 3-seed \texttt{visual\_kv\_overwrite}, cold-start $\varepsilon{=}10^{-4}$ stalled on $2/3$ seeds, whereas log-linear annealing $\varepsilon: 50 \to 10^{-4}$ converged on $3/3$ seeds, hitting $98.7\%$ zero-shot \texttt{Stale100x} accuracy (vs.\ $41.2\%$ non-Jacobian) with $0.039$ nat eviction logit shift (vs.\ $6.4$ non-Jacobian) at $9.6\%$ KV retention; under $400$-step $\beta$-warmup, QK-only \texttt{value\_mode="none"} converged on $3/3$ seeds vs.\ $2/3$ for \texttt{value\_mode="tslice"}.
+\end{enumerate}
+
+\begin{table}[h]
+\centering
+\small
+\caption{Component ablation on \texttt{DROID} $30.2\text{M}$ (Seed~42, $1{,}600$ steps, $78.6\text{M}$ tok/arm). Every architectural component is load-bearing and compared against matched-ruler baselines.}
+\label{tab:ablations}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+Ablation Arm ($30.2\text{M}$ \texttt{DROID}) & ID $24\text{f}$ Ov $\downarrow$ & \texttt{FPS3x} Ch $\downarrow$ & \texttt{144f} Ov / St / Ch $\downarrow$ & \texttt{Mid-ReExp} $\downarrow$ & \texttt{Pause64} $\Delta_{\mathrm{all}}$ $\downarrow$ & Evict $\tau{=}0.05$ ($W_{\mathrm{prot}}$, Evict\%, KL) \\
+\midrule
+\texttt{M-RoPE} (global, no ruler) & $1.727$ & $4.215$ & $2.621$ / $2.025$ / $4.780$ & $2.751$ & $+1.111$ & --- \\
+\texttt{M-RoPE (w2)} (matched ruler ctrl) & $\mathbf{1.718}$ & $4.047$ & $1.368$ / $0.642$ / $3.996$ & $2.974$ & $+0.934$ & $87.7\%$ Sink+W: MidRe $3.401$ \\
+\midrule
+\texttt{Helical} (v1 RMS pool, $\beta{=}0$) & $\mathbf{1.718}$ & $3.893$ & $1.323$ / $0.625$ / $3.849$ & $2.873$ & $+0.225$ & --- \\
+\texttt{Helical} (mean + \texttt{T-NoPE} $h_k{=}0$) & $1.737$ & $3.837$ & $1.263$ / $0.574$ / $\mathbf{3.759}$ & $2.844$ & $+0.097$ & $W_p{=}0$: $79.6\%$, KL $0.528$ ($W_p{=}4$: $0.105$) \\
+\textbf{\texttt{Helical (1-tier)}} (mean + rot vault) & $1.723$ & $\mathbf{3.816}$ & $\mathbf{1.260}$ / $\mathbf{0.568}$ / $3.768$ & $\mathbf{2.820}$ & $+0.093$ & $W_p{=}0$: $80.6\%$, KL $0.359$ \\
+\midrule
+\texttt{Jacobian} (1-tier, mean + \texttt{T-NoPE} + $g_{\mathrm{patch}}$) & $1.746$ & $3.986$ & $1.755$ / $1.115$ / $4.072$ & $3.055$ & $+0.040$ & --- (static dilution failure) \\
+\textbf{\texttt{Jacobian (2-tier)}} ($W{=}4, W{=}2$) & $1.756$ & $4.013$ & $1.376$ / $0.662$ / $3.965$ & $3.239$ & $\mathbf{+0.039}$ & $W_p{=}0$: $\mathbf{88.1\%}$, \textbf{KL $\mathbf{0.0012}$} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\FloatBarrier
+\subsection{\texttt{DROID} Multi-Seed Scale-Up: \texorpdfstring{$30.2\text{M}$ and $81.8\text{M}$}{30.2M and 81.8M} Confirmatory Closure}
+\label{sec:droid}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig2_droid_82m_3seed.pdf}
+\caption{\texttt{DROID} $81.8\text{M}$ 3-seed confirmatory closure ($\text{mean} \pm \text{SD}$ over seeds $\{42, 101, 202\}$, plus single-seed \texttt{VideoRoPE*} and offline oracle \texttt{YaRN-T} $s{=}6$). Both \texttt{Helical (1-tier)} and \texttt{Jacobian (2-tier)} win $3/3$ seeds over matched \texttt{M-RoPE} across $3\times$ FPS, $6\times$ horizon, strict occlusion re-exposure, and \texttt{Pause64} resume shock---avoiding \texttt{VideoRoPE*}'s $144\text{f}$/\texttt{Pause64} collapse and beating offline oracle \texttt{YaRN-T} on \texttt{Pause64}.}
+\label{fig:droid82m}
+\end{figure}
+
+Table~\ref{tab:droid30m} reports 3-seed confidence intervals at $30.2\text{M}$ ($78.6\text{M}$ tok/arm, seeds $\{42,101,202\}$): \texttt{Helical (1-tier)} wins $3/3$ seeds on every dense OOD metric with large effect sizes ($\text{Cohen's } d = 4.5\text{--}9.54$ across FPS, horizon, non-re-exposed motion, and pause drift; $d{=}1.32$ on dense \texttt{Mid-ReExp 24+}, rising to $d{=}5.0$ with zero-retrain $+\text{vault\_mscale}$; \texttt{Pause64 f76} $-1.383$ nats, $6.4\times$ lower $\Delta_{\mathrm{all}}$) and wins $3/3$ seeds on evicted \texttt{Ch} and \texttt{Mid-ReExp 24+} vs.\ equal-KV \texttt{Sink+W}.
+
+\begin{table}[h]
+\centering
+\small
+\caption{\texttt{DROID} $30.2\text{M}$ 3-seed confidence intervals ($\text{mean} \pm \text{SD}$, $\mathrm{ddof}=1$, seeds $\{42,101,202\}$, $78.6\text{M}$ tok/arm). Best 3-seed value bolded.}
+\label{tab:droid30m}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+Metric ($30.2\text{M}$ \texttt{DROID}, $\downarrow$) & \texttt{M-RoPE (w2)} & \texttt{HoPE (w2)} & \textbf{\texttt{Helical (1-tier)}} & $\Delta$ vs.\ Best Base (Wins, Cohen's $d$) \\
+\midrule
+ID $24\text{f}$ ($5\text{ fps}$) Ov / Ch & $\mathbf{1.711{\pm}0.008}$ / $\mathbf{4.350{\pm}0.020}$ & $1.713{\pm}0.003$ / $4.365{\pm}0.005$ & $1.725{\pm}0.002$ / $4.397{\pm}0.023$ & $+0.015$ Ov (parity) \\
+\texttt{FPS3x} ($5{\to}15$) Ov / Ch & $1.293{\pm}0.011$ / $4.052{\pm}0.043$ & $1.299{\pm}0.010$ / $4.092{\pm}0.025$ & $\mathbf{1.209{\pm}0.014}$ / $\mathbf{3.850{\pm}0.036}$ & $\mathbf{-0.083}$ / $\mathbf{-0.202}$ ($3/3$, $d_{\text{Ov}}{=}6.7$, $d_{\text{Ch}}{=}5.1$) \\
+\texttt{144f} ($6\times$) Ov / Ch & $1.354{\pm}0.015$ / $3.995{\pm}0.044$ & $1.367{\pm}0.028$ / $4.028{\pm}0.011$ & $\mathbf{1.231{\pm}0.029}$ / $\mathbf{3.806{\pm}0.040}$ & $\mathbf{-0.123}$ / $\mathbf{-0.189}$ ($3/3$, $d_{\text{Ov}}{=}5.3$, $d_{\text{Ch}}{=}4.5$) \\
+Strict \texttt{Mid-ReExp 24+} & $3.035{\pm}0.083$ & $3.044{\pm}0.039$ & $\mathbf{2.922{\pm}0.089}$ ($+\text{vm}$: $\mathbf{2.739}$) & $\mathbf{-0.113}$ ($d{=}1.3$; $+\text{vm}: -0.296, d{=}5.0$) \\
+\texttt{Non-ReExp Ch} & $4.399{\pm}0.036$ & $4.441{\pm}0.011$ & $\mathbf{4.169{\pm}0.026}$ & $\mathbf{-0.230}$ ($3/3, d{=}7.3$) \\
+\texttt{Pause64} \texttt{f76} / $\Delta_{\mathrm{all}}$ & $6.793{\pm}0.427$ / $+1.008{\pm}0.115$ & $6.578{\pm}0.361$ / $+0.946{\pm}0.109$ & $\mathbf{5.195{\pm}0.162}$ / $\mathbf{+0.147{\pm}0.047}$ & $\mathbf{-1.383}$ ($6.4\times\downarrow$, $d_{\text{f76}}{=}5.0$, $d_{\Delta}{=}9.54$) \\
+Evicted $78.2\%$ Ov / Ch / MidRe & $\mathbf{1.190{\pm}0.023}$ / $4.074$ / $3.278$ & $1.202{\pm}0.030$ / $4.085$ / $3.301$ & $1.222{\pm}0.012$ / $\mathbf{3.855}$ / $\mathbf{3.074}$ & $+0.032$ Ov / $\mathbf{-0.220}$ Ch / $\mathbf{-0.204}$ MidRe \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{\textwidth}{\scriptsize \emph{Note:} Evicted row matches \texttt{Helical (1-tier)} ($\tau{=}0.05, W_{\mathrm{prot}}{=}4$, $78.2\%$ evicted / $21.8\%$ KV retained) against equal-KV \texttt{Sink+W} baselines ($78.0\%$ evicted / $22.0\%$ retained). $+\text{vm}$ denotes zero-retrain \texttt{vault\_mscale} evaluation.}
+\end{table}
+
+Scaling $2.7\times$ to $81.8\text{M}$ ($103.2\text{M}$ tok/arm, 3 seeds $\{42,101,202\}$ across the four core arms plus single-seed \texttt{HoPE (w2)}, \texttt{VideoRoPE* (w2)}, and offline oracle \texttt{YaRN-T}; Table~\ref{tab:droid82m} and Figure~\ref{fig:droid82m}) strengthens every separation:\footnote{All three $81.8\text{M}$ seeds used identical $20\%$ $\varepsilon$-annealing ($420$ of $2{,}100$ steps) on the exact same $836\text{k}$ \texttt{DROID} corpus and evaluation splits. Seed~42 ran eager PyTorch with legacy $d_{\mathrm{ff}}{=}2024$ ($81.74\text{M}$ params on helical arms), validation checkpointing every $350$ steps on $32$ clips, and $24$-clip \texttt{Pause64} eviction; Seeds~$101, 202$ ran compiled \texttt{FlexAttention} with WGMMA-aligned $d_{\mathrm{ff}}{=}2016$ ($81.51\text{M}$), validation checkpointing every $100$ steps on all $64$ clips, and $16$-clip \texttt{Pause64} eviction. All three seeds share the identical $16$-clip Eval~E subset for $144\text{f}$ eviction and \texttt{Sink(2)+W(22)}.}
+\begin{itemize}
+\item \texttt{Helical (1-tier)} wins \textbf{$\#1$ ID} across $3/3$ seeds ($1.733 \pm 0.008$ vs.\ $1.755$ \texttt{M-RoPE (w2)} / $1.751$ \texttt{M-RoPE (2-tier)}), $\#1$ \texttt{FPS3x} ($1.214/3.939$), and $\#1$ 3-seed dense \texttt{Mid-ReExp 24+} ($3.163 \pm 0.107$; $2.958 \pm 0.093$ across 3 seeds with zero-retrain $+\text{vault\_mscale}$).
+\item \texttt{Jacobian (2-tier)} wins \textbf{$\#1$ \texttt{144f} Ov} ($1.192 \pm 0.009$ vs.\ $1.253 \pm 0.004$ \texttt{M-RoPE (2-tier)} and $1.295$ \texttt{M-RoPE (w2)}), cuts \texttt{144f Ch} by $-0.395$ nats vs.\ matched \texttt{M-RoPE (2-tier)}, cuts \texttt{Pause64} resume shock to $5.112 \pm 0.112$ ($\Delta_{\mathrm{all}} = +0.058 \pm 0.007$, \textbf{$17.5\times$ lower} than \texttt{M-RoPE (2-tier)}'s $+1.017 \pm 0.046$), and physically evicts \textbf{$89.1\% \pm 0.5\%$ KV on \texttt{144f} at $\mathrm{KL} = 0.0012 \pm 0.0013$} (vs.\ $0.178$ for non-Jacobian \texttt{Helical (1-tier)}) and \textbf{$93.1\% \pm 0.3\%$ KV on \texttt{Pause64} at $\mathrm{KL} = 0.0005 \pm 0.0003$}. On the identical 16-clip Eval~E subset across all 3 seeds, evicted \texttt{Jacobian (2-tier)} beats both \texttt{Sink(2)+W(22)} baselines on \texttt{Mid-ReExp 24+} ($3.403{\pm}0.160$ vs.\ $3.602{\pm}0.127$ and $3.624{\pm}0.121$), and on matched 16-clip \texttt{Pause64} seeds $\{101, 202\}$ beats both on \texttt{f76} ($5.182$ vs.\ $5.208\text{--}5.592$; 3-seed $5.125$ vs.\ $5.409\text{--}5.566$) at $2.2{\times}\text{--}3.1\times$ less KV.
+\item \textbf{\texttt{VideoRoPE*} \& Oracle \texttt{YaRN-T} trade-offs:} Lowering $T$-frequencies $4\times$ (\texttt{VideoRoPE* (w2)}) achieves strong \texttt{Mid-ReExp} ($3.142$, single seed) only at the cost of severe \texttt{FPS3x} ($1.448$ Ov), \texttt{144f} ($1.489$ Ov), and \texttt{Pause64} ($7.376, \Delta_{\mathrm{all}}{+}1.098$) collapse. Applying offline oracle \texttt{YaRN-T} ($s\in\{3,6\}, m_{\mathrm{scale}}\in\{0,1\}$) to saved $82\text{M}$ \texttt{M-RoPE} checkpoints improves \texttt{Mid-ReExp} ($2.870$) and \texttt{144f Ch} ($3.854$) when given the exact horizon $L$, but degrades ID ($1.746 \to 1.950$) and \texttt{144f Ov} ($1.363$ vs.\ $1.192$), and still trails \texttt{Jacobian (2-tier)} on \texttt{Pause64 f76} ($5.790\text{--}6.666$ vs.\ $5.112$) and $\Delta_{\mathrm{all}}$ ($+0.160\text{--}0.417$ vs.\ $+0.058$).
+\end{itemize}
+
+\begin{table}[h]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\caption{\texttt{DROID} $81.8\text{M}$ 3-seed confirmatory results ($\text{mean} \pm \text{SD}$, seeds $\{42,101,202\}$, $103.2\text{M}$ tok/arm), plus single-seed ($s{=}42$) \texttt{HoPE}, \texttt{VideoRoPE*}, and offline oracle \texttt{YaRN-T} ($s{=}6, m_{\mathrm{scale}}{=}1$). Best 3-seed non-oracle bolded; best single-seed/oracle italicized.}
+\label{tab:droid82m}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+$81.8\text{M}$ Arm & Params & ID $24\text{f}$ Ov $\downarrow$ & \texttt{FPS3x} Ov / Ch $\downarrow$ & \texttt{144f} Ov / Ch $\downarrow$ & \texttt{Mid-ReExp} $\downarrow$ & \texttt{Pause64 f76} ($\Delta_{\mathrm{all}}$) $\downarrow$ & Eviction \texttt{144f} (16-clip Eval~E) \\
+\midrule
+\texttt{M-RoPE (w2)} (3s) & $81.81\text{M}$ & $1.755{\pm}0.009$ & $1.299$ / $4.275{\pm}0.062$ & $1.295$ / $4.292{\pm}0.078$ & $3.684{\pm}0.145$ & $7.043{\pm}0.446$ ($+0.913$) & $87.2\%$ Sink+W: MidRe $3.602{\pm}0.127$ \\
+\texttt{M-RoPE (2-tier)} (3s) & $81.81\text{M}$ & $1.751{\pm}0.017$ & $1.286$ / $4.329{\pm}0.105$ & $1.253$ / $4.398{\pm}0.116$ & $3.857{\pm}0.261$ & $6.678{\pm}0.617$ ($+1.017$) & $90.6\%$ Sink+W: MidRe $3.624{\pm}0.121$ \\
+\texttt{HoPE (w2)} ($s42$) & $81.81\text{M}$ & $1.745$ & $1.289$ / $4.174$ & $1.317$ / $4.173$ & $3.473$ & $6.218$ ($+0.728$) & $87.2\%$ Sink+W: MidRe $3.520$ \\
+\texttt{VideoRoPE* (w2)} ($s42$) & $81.81\text{M}$ & $1.737$ & $1.448$ / $4.191$ & $1.489$ / $4.074$ & \emph{$3.142$} & $7.376$ ($+1.098$) & $87.2\%$ Sink+W: MidRe $3.495$ \\
+\texttt{M-RoPE + YaRN-T} ($s{=}6$)$^*$ & $81.81\text{M}$ & $1.950$ & $1.408$ / \emph{$3.922$} & $1.363$ / \emph{$3.854$} & \emph{$2.870$} & $5.790$ ($+0.258$) & --- (requires known $L$) \\
+\midrule
+\textbf{\texttt{Helical (1-tier)}} (3s) & $81.51\text{--}81.74\text{M}$ & $\mathbf{1.733{\pm}0.008}$ & $\mathbf{1.214}$ / $\mathbf{3.939{\pm}0.067}$ & $1.230$ / $\mathbf{3.992{\pm}0.069}$ & $\mathbf{3.163{\pm}0.107}$ & $5.743{\pm}0.268$ ($+0.284$) & $79.9\%$: MidRe $\mathbf{3.311}$, KL $0.178$ \\
+\textbf{\texttt{Jacobian (2-tier)}} (3s) & $81.51\text{--}81.74\text{M}$ & $1.760{\pm}0.014$ & $1.224$ / $3.977{\pm}0.069$ & $\mathbf{1.192}$ / $4.003{\pm}0.104$ & $3.334{\pm}0.124$ & $\mathbf{5.112{\pm}0.112}$ ($\mathbf{+0.058}$) & $\mathbf{89.1\%}$: MidRe $3.403{\pm}0.160$, \textbf{KL $\mathbf{0.0012}$} \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{\textwidth}{\scriptsize \emph{Note:} All $144\text{f}$ eviction and \texttt{Sink(2)+W(22)} entries are evaluated on the identical 16-clip Eval~E subset across all three seeds $\{42, 101, 202\}$. $^*$Offline oracle \texttt{YaRN-T} ($s{=}6, m_{\mathrm{scale}}{=}1$) applied to the saved Seed-42 \texttt{M-RoPE (w2)} checkpoint.}
+\end{table}
+
+\FloatBarrier
+\subsection{Cross-Domain Generalization: 3-Seed Moving Camera, Natural Video, \& \texttt{MUTEX}}
+\label{sec:ucf}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig3_crossdomain_4datasets.pdf}
+\caption{Cross-domain generalization across four $128{\times}128$ real video corpora. \textbf{(A)}~Continuously moving wrist camera (\texttt{UC Berkeley RPT}, $30\text{ fps}$, $1{,}400$ steps, 3-seed $\text{mean}\pm\text{SD}$): \texttt{Jacobian (2-tier)} sweeps $3/3$ seeds on $3\times$ FPS ($1.993$) and $6\times$ horizon ($2.475$ vs.\ $3.053\text{--}3.694$). \textbf{(B)}~Non-robotics natural video (\texttt{UCF-101}, $2{,}200$ steps): \texttt{Helical (1-tier)} sweeps ID, $3\times$ FPS, and $144\text{f}$, while \texttt{Jacobian (2-tier)} ($\varepsilon$-anneal $20\%$) beats \texttt{M-RoPE (2-tier)} on ID, $3\times$ FPS, and \texttt{Pause64 f76 (Ch)}. \textbf{(C)}~\texttt{Pause64} drift $\Delta_{\mathrm{all}}$ drops $3.1{\times}\text{--}20.5\times$ across all five evaluation regimes.}
+\label{fig:crossdomain}
+\end{figure}
+
+Table~\ref{tab:crossdomain} and Figure~\ref{fig:crossdomain} test whether event-clock and Jacobian transport survive three progressively harder domain shifts beyond static-camera \texttt{DROID}:
+\begin{itemize}
+\item \textbf{Continuously Moving Wrist Camera (\texttt{UC Berkeley RPT}, $30\text{ fps}$, $1{,}400$ steps, 3-Seed Closure $\{42,101,202\}$):} Decisively refutes the objection that patch-matched event clocks fail under global camera motion. Across all 3 seeds ($0$ NaN skips; strict matched \texttt{sub16\_dense} hygiene), \texttt{Jacobian (2-tier)} sweeps $3/3$ seeds vs.\ matched \texttt{M-RoPE (2-tier)} on every teacher-forced axis: \textbf{$\#1$ ID} ($2.331{\pm}0.003$ vs.\ $2.356{\pm}0.011$, $d{=}3.11$; also beating \texttt{M-RoPE (w2)} $2.344$), \textbf{$\#1$ $3\times$ FPS} ($1.993{\pm}0.002 / 3.506{\pm}0.016$ vs.\ $2.251 / 3.844$, $d{=}4.71/7.18$), \textbf{$\#1$ $144\text{f}$} ($2.475{\pm}0.061 / 3.722{\pm}0.021$ vs.\ $3.053 / 4.454$, $d{=}4.01/6.04$), \texttt{Mid-ReExp} ($3.046{\pm}0.014$ vs.\ $3.240{\pm}0.066$, $d{=}4.07$; 3-archive-head \texttt{Helical (1-tier)} $2.847$ and \texttt{M-RoPE (w2)} $2.974$ still edge 2-tier models here), and \textbf{\texttt{Pause64}} ($4.085{\pm}0.057, \Delta_{\mathrm{all}}{=}+0.043{\pm}0.009$, \textbf{$12.5\times$ lower drift}, $d{=}7.43/6.93$). On matched 16-clip eviction ($W_{\mathrm{prot}}{=}0$, \texttt{sub16\_dense} $2.455 / 3.730 / 3.035$), \texttt{Jacobian (2-tier)} evicts $86.47\%{\pm}0.33\%$ at $\mathrm{KL}{=}0.0140{\pm}0.0059$ (per-seed $[0.0099, 0.0112, 0.0207]$; at $\tau{=}0.005$: $81.78\%{\pm}0.28\%$, $\mathrm{KL}{=}0.00052{\pm}0.00004$), improving \texttt{Ov} to $2.398$ and beating \texttt{M-RoPE (2-tier) + Sink(2)+W(22)} ($2.449 / 3.840 / 3.081$) across all three axes, while evicting $93.22\%$ on \texttt{Pause64} (\texttt{f76} $= 4.055$ vs.\ $4.172\text{--}4.247$ \texttt{Sink+W} on $3/3$ seeds at $2.3{\times}\text{--}3.1\times$ less KV). Across \textbf{$48$ closed-loop RGB rollouts} ($16{\times}3$ seeds, \texttt{long\_120to128}, $T{=}0.85, p{=}0.90$; Figure~\ref{fig:rollouts}B \& Figure~\ref{fig:qual_rpt}), \textbf{$86.6\%$-evicted \texttt{Jacobian (2-tier)} ($13.4\%$ KV) wins $\#1$ across all four generative metrics}: \textbf{$22.737{\pm}0.287\text{ dB}$ PSNR}, \textbf{$14.893{\pm}0.379\text{ dB}$ Mot-PSNR ($+1.09\text{ dB}$ above \texttt{copy\_last\_frame}'s $13.800$!)}, \textbf{$0.8046{\pm}0.0057$ $\mathrm{SSIM}_{11}$~\cite{wang2004ssim}}, and \textbf{$0.1319{\pm}0.0108$ LPIPS~\cite{zhang2018lpips}}, beating \texttt{2-tier+Sink(2)+W(22)} ($21.533\text{ dB}$, $34/32/31$ of $48$ episodes; $3/3$ seeds PSNR \& SSIM), dense \texttt{M-RoPE (2-tier)} ($20.664\text{ dB}$, $44/40/44$ of $48$), and dense \texttt{M-RoPE (w2)} ($19.739\text{ dB}$, $45/46/47$ of $48$).
+\item \textbf{Non-Robotics Natural Video (\texttt{UCF-101} Split 1, $25\text{ fps}$):} At $1{,}500$ steps, \texttt{Helical (1-tier)} beats \texttt{M-RoPE (w2)} on $4/4$ OOD axes plus ID ($3.440$ vs.\ $3.486$), whereas using an over-long $45\%$ $\varepsilon$-anneal hurt \texttt{Jacobian (2-tier)} (eviction $\mathrm{KL}{=}0.3738$). Tightening $\varepsilon$-anneal to the canonical $20\%$ slashed $1.5\text{k}$-step eviction KL $33\times$ ($0.3738 \to 0.0112$ at $\tau{=}0.05$, and $\mathrm{KL}{=}0.00042$ at $\tau{=}0.005$ with $80.1\%$ eviction; Figure~\ref{fig:method}B). At $2{,}200$ steps, \texttt{Helical (1-tier)} sweeps every non-pause dense metric ($3.374$ ID, $2.421$ $3\times$ FPS, $2.339$ $144\text{f}$, $3.323$ \texttt{Mid-ReExp}), while \texttt{Jacobian (2-tier)} beats \texttt{M-RoPE (2-tier)} on ID ($3.420$ vs.\ $3.434$), $3\times$ FPS ($2.438$ vs.\ $2.550$), and \texttt{Pause64} ($5.165$ Ch / $+0.042$ $\Delta_{\mathrm{all}}$, $9.0\times\downarrow$), while candidly retaining a $+0.166$ dense $144\text{f}$ Ov trade-off ($2.654$ vs.\ $2.488$; $\mathrm{KL}=0.00069\text{--}0.01506$ at $79.6\%\text{--}83.2\%$ eviction).
+\item \textbf{Low-Drift Exterior Manipulation (\texttt{UT Austin MUTEX}, $20\text{ fps}$, $700$ steps):} Where \texttt{M-RoPE (w2)} and \texttt{HoPE (w2)} experience minimal phase drift, \texttt{Helical (1-tier)} holds parity ($\pm 0.004$ Ov) and \texttt{Jacobian (2-tier)} wins ID ($2.136$ vs.\ $2.164$), $4\times$ FPS Ov ($1.773$), $144\text{f}$ Ov ($1.817$), \texttt{Pause64} ($3.583, +0.017$), and $84.2\%/90.4\%$ eviction at $\mathrm{KL} = 0.00027$ ($323\times$ lower than \texttt{Helical (1-tier)}).
+\end{itemize}
+
+\begin{table}[h]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\caption{Cross-domain $30.1\text{M}$ generalization across 3-seed moving wrist camera (\texttt{UC Berkeley RPT}, $\{42,101,202\}$, $1{,}400$ steps, strict matched \texttt{sub16\_dense} \& 48-rollout RGB CIs), single-seed natural YouTube video (\texttt{UCF-101}, $2{,}200$ steps, $\varepsilon$-anneal $20\%$), and single-seed \texttt{UT Austin MUTEX} ($700$ steps).}
+\label{tab:crossdomain}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccccc}
+\toprule
+Corpus & Arm ($30.1\text{M}$) & ID Ov $\downarrow$ & $3\times$/$4\times$ FPS Ov / Ch $\downarrow$ & \texttt{144f} Ov / Ch $\downarrow$ & \texttt{Mid-ReExp} $\downarrow$ & \texttt{Pause64 f76} ($\Delta_{\mathrm{all}}$) $\downarrow$ & Matched \texttt{sub16} Eviction / 48-Rollout RGB \\
+\midrule
+\texttt{berkeley\_rpt} & \texttt{M-RoPE (w2)} (3s) & $2.344{\pm}0.023$ & $2.484$ / $3.939$ & $3.694$ / $4.808$ & $2.974{\pm}0.051$ & $4.487$ ($+0.918$) & $87.1\%$ Sink+W: $2.418$ Ov; Rollout: $19.74\text{ dB}$ ($12.50$ Mot) \\
+($30\text{ fps}$ mov. & \texttt{M-RoPE (2-tier)} (3s) & $2.356{\pm}0.011$ & $2.251$ / $3.844$ & $3.053$ / $4.454$ & $3.240{\pm}0.066$ & $4.586$ ($+0.535$) & $90.6\%$ Sink+W: $2.449$ Ov; Rollout: $20.66$ / $21.53$ (Sink+W) \\
+wrist cam, & \texttt{Helical (1-tier)} (3s) & $2.367{\pm}0.026$ & $2.128$ / $3.508$ & $2.960$ / $4.070$ & $\mathbf{2.847{\pm}0.080}$ & $4.625$ ($+0.317$) & $73.9\%$, KL $0.270$; Rollout: $21.60\text{ dB}$ ($13.52$ Mot) \\
+3 seeds) & \textbf{\texttt{Jacobian (2-tier)}} (3s) & $\mathbf{2.331{\pm}0.003}$ & $\mathbf{1.993}$ / $\mathbf{3.506}$ & $\mathbf{2.475}$ / $\mathbf{3.722}$ & $3.046{\pm}0.014$ & $\mathbf{4.085}$ ($\mathbf{+0.043}$) & $\mathbf{86.5\%}$ ($\mathbf{2.398}$ Ov, \textbf{KL $\mathbf{0.014}$}); \textbf{Rollout: $\mathbf{22.74\text{ dB} / 14.89\text{ Mot}}$} \\
+\midrule
+\texttt{UCF-101} & \texttt{M-RoPE (w2)} ($1.5\text{k}$) & $3.486$ & $2.769$ / $4.795$ & $2.735$ / $4.757$ & $3.597$ & $7.193$ ($+1.187$) & $87.2\%$ Sink+W22: $1.909$ Ov \\
+($25\text{ fps}$ nat. & \texttt{M-RoPE (2-tier)} ($2.2\text{k}$) & $3.434$ & $2.550$ / $4.564$ & $2.488$ / $4.500$ & $3.482$ & $5.678$ ($+0.383$) & $90.6\%$ Sink+W22 ($1.5\text{k}$): $1.844$ \\
+YouTube) & \textbf{\texttt{Helical (1-tier)}} ($2.2\text{k}$) & $\mathbf{3.374}$ & $\mathbf{2.421}$ / $\mathbf{4.398}$ & $\mathbf{2.339}$ / $\mathbf{4.322}$ & $\mathbf{3.323}$ & $6.708$ ($+0.436$) & $80.5\%$ ($1.5\text{k}$), KL $0.181$ \\
+ & \textbf{\texttt{Jacobian (2-tier)}} ($2.2\text{k}$) & $3.420$ & $2.438$ / $4.408$ & $2.654$ / $4.631$ & $3.501$ & $\mathbf{5.165}$ ($\mathbf{+0.042}$) & $\mathbf{79.6\%\text{--}83.2\%}$, \textbf{KL $\mathbf{0.0007\text{--}0.0151}$} \\
+\midrule
+\texttt{MUTEX} & \texttt{M-RoPE (2-tier)} & $2.164$ & $1.828$ / $\mathbf{3.418}$ & $1.851$ / $\mathbf{3.608}$ & $\mathbf{2.608}^\dagger$ & $3.634$ ($+0.052$) & $84.4\%$ Sink+W40: $1.732$ Ov \\
+($20\text{ fps}$, $700$ st) & \textbf{\texttt{Jacobian (2-tier)}} & $\mathbf{2.136}$ & $\mathbf{1.773}$ / $3.435$ & $\mathbf{1.817}$ / $3.648$ & $2.701^\dagger$ & $\mathbf{3.583}$ ($\mathbf{+0.017}$) & $\mathbf{84.2\%}$ ($\mathbf{1.700}$ Ov), \textbf{KL $\mathbf{0.00027}$} \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{\textwidth}{\scriptsize \emph{Note:} On \texttt{berkeley\_rpt}, matched \texttt{sub16\_dense} \texttt{144f} Ov for \texttt{M-RoPE (w2)}, \texttt{M-RoPE (2-tier)}, \texttt{Helical (1-tier)}, and \texttt{Jacobian (2-tier)} is $3.667, 3.011, 2.924, 2.455$; \texttt{Jacobian} $\tau{=}0.005$ achieves $81.8\%$ eviction at $\mathrm{KL}{=}0.00052$, and 48-rollout \texttt{copy\_last\_frame} scores $23.61\text{ dB} / 13.80\text{ Mot-PSNR}$. $^\dagger$\texttt{MUTEX} reports dense \texttt{Mid-ReExp} under the pre-Stage-5B definition.}
+\end{table}
+
+\FloatBarrier
+\subsection{Action-Conditioned \texorpdfstring{$4.05\text{M}$}{4.05M} Scaling (\texorpdfstring{$81.9\text{M} \to 197\text{M}$}{81.9M to 197M}) \& Closed-Loop Multi-Axis Pareto Evaluation}
+\label{sec:action}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig4_rollouts_pareto.pdf}
+\caption{Closed-loop autoregressive RGB rollouts ($T{=}0.85, p{=}0.90$, exact KV-cache decoding). \textbf{(A)}~Flagship $81.9\text{M}$ action-conditioned $5\text{ fps}$ $3.2\text{s}$ \texttt{Zero-Action Pause64} resumption ($n{=}32$, $pf{=}76, gf{=}16$): \texttt{Jacobian (2-tier)} dense ($100.0$) and physically evicted ($103.6\text{--}104.3$ at $5.9\%\text{--}6.8\%$ KV) slash canonical Kinetics-400 3D FVD (\texttt{R(2+1)D-18}) by $-27$ to $-33$ points and eliminate exact freezing ($0/32$ vs.\ $11\text{--}15/32$ for \texttt{M-RoPE (w2)}, \texttt{M-RoPE (2-tier)}, and \texttt{Sink(2)+W(22)}). \textbf{(B)}~3-seed moving wrist camera (\texttt{berkeley\_rpt}, $48$ rollouts, $\text{mean}\pm\text{SD}$): $86.6\%$-evicted \texttt{Jacobian (2-tier)} dominates the PSNR--LPIPS frontier ($\#1$ overall, beating all dense and \texttt{Sink+W} baselines).}
+\label{fig:rollouts}
+\end{figure}
+
+Unconditional video generation leaves future arm trajectories ambiguous, allowing static \texttt{copy\_last\_frame} to score high global MSE. To test Helical M-RoPE as an interactive world model across scale and evaluate closed-loop realism with canonical video metrics, we tokenized an expanded \textbf{$4.05\text{M}$-frame ($14{,}037$-episode) \texttt{DROID} corpus} with exact frame-aligned 16-d realized proprioceptive state/action vectors $[q_{f-1}, \Delta q_f]$ (8-DoF joint/gripper; verified correlation $r{=}0.299$ between $\|\Delta q\|$ and pixel $L_1$, $100\%$ of 45 shards aligned, VQ PSNR $19.26\text{ dB}$), projected through a zero-initialized \texttt{RMSNorm}($d_{\mathrm{model}}$) layer with causal $-1$-token shift ($0.000000$ leak, $0$ NaN skips). We train five $81.9\text{M}$ arms ($3{,}000$ steps, $147.5\text{M}$ tok/arm, $\text{lr}_{\max}{=}4{\times}10^{-4}$; 3 seeds $\{42,101,202\}$ on \texttt{M-RoPE (2-tier)} vs.\ \texttt{Jacobian (2-tier)}) and scale four core arms $2.4\times$ to \textbf{$197\text{M}$ ($d_{\mathrm{head}}{=}128$)} ($197.04\text{M}$ helical vs.\ $197.31\text{M}$ baseline, $-0.13\%$; evaluated at both iso-token $3{,}000$ steps and $3{,}500$ steps / $172\text{M}$ tok/arm, $\text{lr}_{\max}{=}3{\times}10^{-4}$, Seed~42; Table~\ref{tab:scaling}).
+
+\begin{itemize}
+\item \textbf{3-Seed $81.9\text{M}$ OOD Sweep \& $197\text{M}$ Scaling Amortization:} Zeroing $\Delta q_f$ degrades ID Changed NLL by $+0.178\text{--}0.231$ nats across all arms, with \texttt{Jacobian (2-tier)} exhibiting the strongest action sensitivity at both $81.9\text{M}$ ($+0.201{\pm}0.010$) and $197\text{M}$ ($+0.231$). At $81.9\text{M}$ (3 seeds), \texttt{Jacobian (2-tier)} sweeps every OOD axis ($144\text{f}$ $1.105/3.570$, \texttt{Mid-ReExp 24+} $2.758{\pm}0.016$ vs.\ $3.244{\pm}0.133$, \textbf{$20.5\times$ lower \texttt{Pause64} drift} $+0.048$ vs.\ $+0.977$; $89.7\%$ evict $\mathrm{KL}{=}0.0047$, $87.0\%$ $\mathrm{KL}{=}0.00032$). At \textbf{$197\text{M}$ $d_{\mathrm{head}}{=}128$}, compiled \texttt{FlexAttention} training overhead shrinks sharply from $+44\%$ at $82\text{M}$ to just \textbf{$+14.2\%$} ($1{,}044.3\text{s}$ vs.\ $914.2\text{s}$) as $O(d^2)$ GEMMs amortize $O(d_g)$ EMA/Dekker ops; \texttt{Jacobian (2-tier)} again wins $\#1$ $3\times$ FPS ($1.130/3.539$), $\#1$ $144\text{f}$ ($1.136/3.553$), $\#1$ \texttt{Pause64} ($4.592 / +0.064$, $4.2\times\downarrow$), and $89.3\%$ eviction ($\mathrm{KL}{=}0.00565$, matched \texttt{sub16} \texttt{Mid-ReExp} $2.743$ vs.\ $3.233$ \texttt{2-tier+Sink+W}; $\tau{=}0.005$: $86.2\%$, $\mathrm{KL}{=}0.00029$). \emph{Honest ID nuance:} under $0.87$ tok/param and conservative $\text{lr}_{\max}{=}3{\times}10^{-4}$ ($0.75\times$ of $82\text{M}$), baselines and \texttt{Helical (1-tier)} improved ID monotonically ($1.624\text{--}1.641$), whereas single-seed $197\text{M}$ \texttt{Jacobian (2-tier)} sat at $1.655$ ($+0.015$ vs.\ $197\text{M}$ \texttt{M-RoPE (2-tier)}, flat vs.\ $82\text{M}$ $1.652$).
+\item \textbf{Action-Conditioned Occlusion Re-Exposure ($n{=}32$):} On the $32$ highest-\texttt{Mid-ReExp} episodes ($112{\to}128$), \textbf{$88.0\%$-evicted \texttt{Jacobian (2-tier)} ($12.0\%$ KV) ranks $\#1$ across all 10 generative specs on every metric} ($17.97\text{ dB}$ PSNR, $18.57\text{ dB}$ re-exposed patch PSNR, $0.5987$ $\mathrm{SSIM}_{11}$, $0.1886$ LPIPS; winning $29/32$ vs.\ \texttt{M-RoPE (w2)}, $27/32$ vs.\ \texttt{M-RoPE (2-tier)}, and $20/32$ PSNR / $21/32$ SSIM vs.\ \texttt{Sink(2)+W(22)}).
+\item \textbf{Flagship $5\text{ fps}$ $3.2\text{s}$ \texttt{Zero-Action Pause64} Resumption ($n{=}32$, $T{=}0.85$; Figures~\ref{fig:rollouts}A \&~\ref{fig:qual_flagship}):} Inserting a 64-frame zero-action pause followed by a $3.2\text{s}$ commanded $5\text{ fps}$ arm trajectory decisively separates proper-time memory from wall-clock and truncated caches. On $81.9\text{M}$, \texttt{M-RoPE (w2)} ($132.1$ FVD, $11/32$ exact / $27/32$ near freezes), \texttt{M-RoPE (2-tier)} ($131.5$, $11/32$ / $28/32$), and \texttt{2-tier+Sink(2)+W(22)} ($133.2$, $15/32$ / $27/32$) nearly all brick after the pause, whereas \textbf{\texttt{Jacobian (2-tier)} dense ($\#1$ FVD $100.0$, $\#1$ KVD $19.1$, $\#1$ Mot-PSNR $12.51$, $0/32$ exact / $1/32$ near freezes) and $94.1\%$-evicted ($5.9\%$ KV: FVD $104.3$, KVD $24.1$, $0/32$ exact / $2/32$ near freezes)} cleanly unfreeze and execute the arm trajectory. At $197\text{M}$, $93.5\%$-evicted \texttt{Jacobian (2-tier)} ($6.5\%$ KV) hits $0/32$ exact / $0/32$ near freezes and $\#1$ Mot-PSNR ($12.60$ vs.\ $12.21$ \texttt{Sink+W}, FVD $100.8$ vs.\ $112.1$).
+\item \textbf{Unbiased $n{=}128, K{=}1$ Distinct-Episode $15\text{ fps}$ Pareto Frontier (Table~\ref{tab:pareto}):} Evaluating $128$ distinct episodes against $128$ disjoint held-out real episodes with canonical Kinetics-400 3D FVD~\cite{unterthiner2019fvd,tran2018r2plus1d} (\texttt{R(2+1)D-18} / \texttt{R3D-18}, real-vs-real floor $65.7 / 76.3$) and \texttt{DINOv2}~\cite{oquab2024dinov2} appearance $\mathrm{MMD}^2{\times}10^3$ (floor $0.426$) exposes a critical multi-axis trade-off: \texttt{Sink(2)+W(22)} attains high static PSNR by suppressing motion (FVD $91.5\text{--}94.3$, App.\ $\mathrm{MMD}^2$ $3.88\text{--}4.86$), while visually collapsed dense \texttt{M-RoPE (w2)}/\texttt{HoPE}/$197\text{M}$ \texttt{2-tier} can score lower raw $112{\times}112$ K400 FVD ($67.7\text{--}74.4$) despite severe appearance breakdown (LPIPS $0.195\text{--}0.221$, App.\ $\mathrm{MMD}^2$ $4.89\text{--}8.49$, Mot-PSNR $12.02\text{--}12.08$). Only \texttt{Jacobian (2-tier)} occupies the Pareto knee: at $81.9\text{M}$, $\tau{=}0.005$-evicted ($14.5\%$ KV) achieves $\#1$ App.\ $\mathrm{MMD}^2 = 1.95$ and Mot-PSNR $13.22$ (dense $\#1$ $13.26$, FVD $80.2/92.1$); at $197\text{M}$, $88.4\%$-evicted ($11.6\%$ KV) sets the overall record \textbf{$\#1$ App.\ $\mathrm{MMD}^2 = 1.80$} (FVD $77.6/87.2$) and $\tau{=}0.005$-evicted ($14.7\%$ KV) sets \textbf{$\#1$ Mot-PSNR $= 13.36\text{ dB}$} (FVD $74.5/84.7$, dense $73.9/85.2$). Under lower sampling temperature ($T{=}0.50$), $197\text{M}$ \texttt{Jacobian} ($18.82/18.80\text{ dB}$) even outperforms \texttt{copy\_last\_frame} ($18.75\text{ dB}$) on full PSNR with $2.7\times$ fewer near freezes than \texttt{Sink+W} ($18$ vs.\ $48/128$).
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/fig5_qualitative_pause64_flagship.pdf}
+\caption{\textbf{Flagship Qualitative Proof (Stage 9D-1):} $81.9\text{M}$ action-conditioned $5\text{ fps}$ $3.2\text{s}$ \texttt{Zero-Action Pause64} resumption (episode 0, $pf{=}76, gf{=}16, T{=}0.85$). After 64 silent idle frames, \texttt{Copy}, dense \texttt{M-RoPE (w2)}, dense \texttt{M-RoPE (2-tier)}, and \texttt{Sink(2)+W(22)} remain completely frozen across the $3.2\text{s}$ window ($11\text{--}15/32$ exact, $27\text{--}28/32$ near freezes), whereas both dense and $94.1\%$-evicted ($5.9\%$ KV) \texttt{Jacobian (2-tier)} cleanly unfreeze and articulate the robot arm ($0/32$ exact freezes, FVD $100.0\text{--}104.3$ vs.\ $131.5\text{--}133.2$).}
+\label{fig:qual_flagship}
+\end{figure}
+
+\begin{figure}[b]
+\centering
+\includegraphics[width=0.84\textwidth]{figures/fig5_qualitative_berkeley_rpt.pdf}
+\caption{Moving wrist-camera closed-loop rollout (\texttt{berkeley\_rpt}, \texttt{long\_120to128}, episode 0, $T{=}0.85, p{=}0.90$, backed by 3-seed $48$-rollout $\#1$ $22.74\text{ dB}$). Dense \texttt{M-RoPE (w2)} collapses and blurs the target bottle; dense \texttt{M-RoPE (2-tier)} discolors and distorts it; both dense and $86.6\%$-evicted \texttt{Jacobian (2-tier)} preserve sharp object and gripper geometry.}
+\label{fig:qual_rpt}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\small
+\setlength{\tabcolsep}{3.5pt}
+\caption{Action-conditioned $4.05\text{M}$-frame \texttt{DROID} scaling law: $81.9\text{M}$ ($3{,}000$ steps, $\text{lr}_{\max}{=}4{\times}10^{-4}$; 3 seeds on \texttt{2-tier} vs.\ \texttt{Jacobian}) $\to$ $197\text{M}$ $d_{\mathrm{head}}{=}128$ ($3{,}500$ steps, $172\text{M}$ tok/arm, $\text{lr}_{\max}{=}3{\times}10^{-4}$, Seed~42). Compiled training overhead of \texttt{Jacobian (2-tier)} amortizes from $+44\%$ ($82\text{M}$) to $+14.2\%$ ($197\text{M}$).}
+\label{tab:scaling}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccccc}
+\toprule
+Scale / Arm & Params & Train Overhead & ID $24\text{f}$ Ov $\downarrow$ & $\Delta_{\mathrm{act}}$ Ch $\uparrow$ & \texttt{FPS3x} Ov / Ch $\downarrow$ & \texttt{144f} Ov / Ch $\downarrow$ & \texttt{Mid-ReExp} $\downarrow$ & \texttt{Pause64 f76} ($\Delta_{\mathrm{all}}$) $\downarrow$ \\
+\midrule
+$81.9\text{M}$ \texttt{M-RoPE (w2)} ($s42$) & $81.91\text{M}$ & --- & $\mathbf{1.641}$ & $+0.178$ & $1.256$ / $3.921$ & $1.268$ / $3.996$ & $2.981$ & $6.622$ ($+1.167$) \\
+$81.9\text{M}$ \texttt{HoPE (w2)} ($s42$) & $81.91\text{M}$ & --- & $1.647$ & $+0.179$ & $1.238$ / $3.855$ & $1.250$ / $3.929$ & $2.957$ & $5.867$ ($+0.621$) \\
+$81.9\text{M}$ \texttt{M-RoPE (2-tier)} (3s) & $81.91\text{M}$ & BASE & $1.654{\pm}0.005$ & $+0.186$ & $1.189$ / $3.889$ & $1.159$ / $4.022$ & $3.244{\pm}0.133$ & $6.570$ ($+0.977$) \\
+$81.9\text{M}$ \texttt{Helical (1-tier)} ($s42$) & $81.62\text{M}$ & --- & $1.657$ & $+0.190$ & $1.169$ / $3.686$ & $1.186$ / $3.785$ & $2.826$ & $5.405$ ($+0.301$) \\
+$81.9\text{M}$ \textbf{\texttt{Jacobian (2-tier)}} (3s) & $\mathbf{81.62\text{M}}$ & $+43.9\%$ & $1.652{\pm}0.002$ & $\mathbf{+0.201}$ & $\mathbf{1.116}$ / $\mathbf{3.552}$ & $\mathbf{1.105}$ / $\mathbf{3.570}$ & $\mathbf{2.758{\pm}0.016}$ & $\mathbf{4.522}$ ($\mathbf{+0.048}$, $20.5\times\downarrow$) \\
+\midrule
+$197\text{M}$ \texttt{M-RoPE (w2)} ($s42$) & $197.31\text{M}$ & --- & $\mathbf{1.624}$ & $+0.215$ & $1.171$ / $3.549$ & $1.229$ / $3.635$ & $2.752$ & $4.816$ ($+0.258$) \\
+$197\text{M}$ \texttt{M-RoPE (2-tier)} ($s42$) & $197.31\text{M}$ & BASE ($914\text{s}$) & $1.641$ & $+0.223$ & $1.154$ / $3.611$ & $1.186$ / $3.712$ & $3.119$ & $4.863$ ($+0.266$) \\
+$197\text{M}$ \texttt{Helical (1-tier)} ($s42$) & $197.04\text{M}$ & $+11.2\%$ & $1.630$ & $+0.211$ & $1.147$ / $3.604$ & $1.144$ / $3.637$ & $\mathbf{2.711}$ & $5.569$ ($+0.282$) \\
+$197\text{M}$ \textbf{\texttt{Jacobian (2-tier)}} ($s42$) & $\mathbf{197.04\text{M}}$ & $\mathbf{+14.2\%}$ ($1044\text{s}$) & $1.655^\dagger$ & $\mathbf{+0.231}$ & $\mathbf{1.130}$ / $\mathbf{3.539}$ & $\mathbf{1.136}$ / $\mathbf{3.553}$ & $2.771$ & $\mathbf{4.592}$ ($\mathbf{+0.064}$, $4.2\times\downarrow$) \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{\textwidth}{\scriptsize \emph{Note:} On matched 16-clip eviction at $197\text{M}$, \texttt{Jacobian (2-tier)} evicts $89.3\%$ at $\mathrm{KL}{=}0.00565$ (\texttt{Mid-ReExp} $2.743$ vs.\ \texttt{sub16\_dense} $2.742$ and \texttt{2-tier+Sink+W} $3.233$; $\tau{=}0.005$: $86.2\%$, $\mathrm{KL}{=}0.00029$) and $91.9\%$ on \texttt{Pause64} (\texttt{f76} $= 4.245$ vs.\ \texttt{Sink+W} $4.914$, $\mathrm{KL}{=}0.00182$). $^\dagger$Iso-token step-$3{,}000$ ID for $197\text{M}$ \texttt{w2}/\texttt{2-tier}/\texttt{Helical}/\texttt{Jacobian}: $1.639 / 1.653 / 1.645 / 1.669$.}
+\end{table}
+
+\begin{table}[h]
+\centering
+\small
+\setlength{\tabcolsep}{3.5pt}
+\caption{Closed-loop multi-axis Pareto evaluation on action-conditioned \texttt{DROID} ($T{=}0.85, p{=}0.90$ unless noted): unbiased $n{=}128, K{=}1$ $15\text{ fps}$ ($112{\to}128$, real-vs-real floor FVD $65.7 / 76.3$, App.\ $\mathrm{MMD}^2{\times}10^3 = 0.426$) and $5\text{ fps}$ $3.2\text{s}$ \texttt{Pause64} ($n{=}32$, $pf{=}76, gf{=}16$).}
+\label{tab:pareto}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+& & \multicolumn{4}{c}{\textbf{Unbiased $n{=}128, K{=}1$ ($15\text{ fps}$, $112{\to}128$)}} & \multicolumn{2}{c}{\textbf{$5\text{ fps}$ $3.2\text{s}$ \texttt{Pause64} ($n{=}32$)}} \\
+\cmidrule(lr){3-6}\cmidrule(lr){7-8}
+Scale / Spec & Live KV & PSNR / Mot-PSNR $\uparrow$ & LPIPS $\downarrow$ & \textbf{App.\ $\mathrm{MMD}^2{\times}10^3$ $\downarrow$} & K400 FVD \texttt{R(2+1)D / R3D} $\downarrow$ & K400 FVD (KVD) $\downarrow$ & Exact / Near Frz \\
+\midrule
+\emph{\texttt{copy\_last\_frame} (trivial)} & --- & \emph{$18.75$ / $12.89$} & \emph{$0.1488$} & \emph{$7.12$} & \emph{$112.3$ / $124.2$} & \emph{$138.1$ ($63.9$)} & \emph{$32$ / $32$} \\
+$81.9\text{M}$ \texttt{M-RoPE (w2)} (dense) & $76.0\%$ & $17.07$ / $12.08$ & $0.2141$ & $6.65$ & \emph{$74.4$ / $84.0^*$ } & $132.1$ ($56.7$) & $11$ / $27$ \\
+$81.9\text{M}$ \texttt{HoPE (w2)} (dense) & $76.0\%$ & $16.99$ / $12.04$ & $0.2161$ & $8.49$ & \emph{$73.7$ / $85.9^*$ } & --- & --- \\
+$81.9\text{M}$ \texttt{M-RoPE (2-tier)} (dense) & $51.6\%$ & $17.98$ / $12.56$ & $0.1766$ & $2.95$ & $81.7$ / $92.9$ & $131.5$ ($54.0$) & $11$ / $28$ \\
+$81.9\text{M}$ \texttt{2-tier + Sink(2)+W(22)} & $10.6\%$ & $18.62$ / $13.13$ & $0.1558$ & $3.88$ & $91.5$ / $102.3$ & $133.2$ ($52.8$) & $15$ / $27$ \\
+$81.9\text{M}$ \texttt{Helical (1-tier)} (dense) & $76.0\%$ & $17.95$ / $12.91$ & $0.1742$ & $3.73$ & $78.3$ / $87.2$ & $115.2$ ($29.0$) & $5$ / $14$ \\
+$81.9\text{M}$ \textbf{\texttt{Jacobian (2-tier)}} (dense) & $51.6\%$ & $18.45$ / $\mathbf{13.26}$ & $0.1633$ & $2.32$ & $80.2$ / $92.1$ & $\mathbf{100.0}$ ($\mathbf{19.1}$) & $\mathbf{0}$ / $\mathbf{1}$ \\
+$81.9\text{M}$ \textbf{\texttt{Jacobian Evict}} ($\tau{=}0.005$) & $\mathbf{14.5\%}$ & $18.45$ / $13.22$ & $0.1622$ & $\mathbf{1.95}$ & $80.4$ / $92.9$ & $103.6$ ($23.1$) & $\mathbf{0}$ / $\mathbf{1}$ \\
+\midrule
+$197\text{M}$ \texttt{M-RoPE (w2)} (dense) & $76.0\%$ & $17.59$ / $12.94$ & $0.1945$ & $4.89$ & \emph{$67.7$ / $78.4^*$ } & $103.3$ & $0$ / $4$ \\
+$197\text{M}$ \texttt{M-RoPE (2-tier)} (dense) & $51.6\%$ & $17.06$ / $12.02$ & $0.2210$ & $7.26$ & \emph{$72.6$ / $84.5^*$ } & \emph{$88.0^*$ (PSNR $16.19$)} & $0$ / $1$ \\
+$197\text{M}$ \texttt{2-tier + Sink(2)+W(22)} & $10.6\%$ & $18.65$ / $13.16$ & $0.1572$ & $4.67$ & $91.8$ / $102.7$ & $112.1$ & $3$ / $8$ \\
+$197\text{M}$ \textbf{\texttt{Jacobian (2-tier)}} (dense) & $51.6\%$ & $18.29$ / $13.28$ & $0.1699$ & $2.38$ & $73.9$ / $85.2$ & $\mathbf{98.6}$ & $\mathbf{0}$ / $1$ \\
+$197\text{M}$ \textbf{\texttt{Jacobian Evict}} ($\tau{=}0.05$) & $\mathbf{11.6\%}$ & $18.39$ / $13.30$ & $0.1678$ & $\mathbf{1.80}$ & $77.6$ / $87.2$ & $100.8$ ($6.5\%$ KV) & $\mathbf{0}$ / $\mathbf{0}$ \\
+$197\text{M}$ \textbf{\texttt{Jacobian Evict}} ($\tau{=}0.005$) & $\mathbf{14.7\%}$ & $18.35$ / $\mathbf{13.36}$ & $0.1694$ & $2.98$ & $74.5$ / $84.7$ & $100.7$ ($7.5\%$ KV) & $\mathbf{0}$ / $\mathbf{0}$ \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{\textwidth}{\scriptsize \emph{Note:} $^*$Visually collapsed dense models (LPIPS $0.195\text{--}0.233$, App.\ $\mathrm{MMD}^2{\times}10^3 = 4.89\text{--}8.49$) can score lower raw $112{\times}112$ K400 FVD due to high noisy motion energy; Pareto quality must be read jointly with App.\ $\mathrm{MMD}^2$, Mot-PSNR, and LPIPS. At $T{=}0.50$ ($n{=}128$), $197\text{M}$ \texttt{Jacobian} dense / $\tau{=}0.005$ achieves $18.82 / 18.80\text{ dB}$ PSNR (beating \texttt{copy} $18.75$) and $13.28 / 13.24$ Mot-PSNR (R(2+1)D FVD $100.7/100.7$, R3D $112.4/113.4$ vs.\ \texttt{Sink+W} $109.1/122.4$).}
+\end{table}
+
+\FloatBarrier
+\subsection{Native \texorpdfstring{$256{\times}256$}{256x256} High-Resolution Study \& Event-Clock vs.\ Jacobian Design Law}
+\label{sec:highres}
+To stress-test $4\times$ higher spatial patch density ($16{\times}16 = 256$ tokens/frame, $24.6\text{k}\text{--}36.9\text{k}$ token horizons), we natively tokenized $1.29\text{M}$ \texttt{DROID} frames at $256{\times}256$ (VQ PSNR $24.14\text{ dB}$, $+4.88\text{ dB}$ over $128\text{px}$) and trained four $81.9\text{M}$ arms for $3{,}600$ steps ($235.9\text{M}$ tok/arm, $16\text{f} = 4{,}096$ tok/clip, $\text{lr}_{\max}{=}6{\times}10^{-4}$; Table~\ref{tab:highres}). Two candid findings emerge:
+\begin{enumerate}
+\item \textbf{1-Tier \texttt{Helical (1-tier)} sweeps native $256{\times}256$ dense extrapolation:} \texttt{Helical (1-tier)} wins $\#1$ ID ($1.985$), $\#1$ $3\times$ FPS ($1.640/3.527$), $\#1$ $96\text{f}$ ($24.6\text{k}$ tokens: $1.465/3.264$, $-0.170/{-}0.223$ vs.\ baselines), and $\#1$ dense closed-loop $96\text{f}$ RGB rollout quality ($n{=}64, T{=}0.50$: \textbf{$20.90\text{ dB}$ PSNR = $+4.03\text{ dB}$ over dense \texttt{M-RoPE (2-tier)} $16.88\text{ dB}$ and $+6.96\text{ dB}$ over dense \texttt{M-RoPE (w2)} $13.94\text{ dB}$}, App.\ $\mathrm{MMD}^2{\times}10^3 = 4.70$ vs.\ $19.13 / 68.17$, FVD $115.3$ vs.\ \texttt{Sink+W14} $120.9$).
+\item \textbf{\texttt{Jacobian (2-tier)} wins \texttt{Pause64} \& VRAM, but exposes a clear $\varepsilon$-annealing regime boundary:} On \texttt{Pause64}, \texttt{Jacobian (2-tier)} still wins $\#1$ teacher-forced (\texttt{f72} $= 4.667, \Delta_{\mathrm{all}}{=}+0.101$, $4.4{\times}\text{--}8.3\times\downarrow$) and $\#1$ closed-loop $3.2\text{s}$ resumption ($n{=}24$, actual code $T{=}0.85$: $4.8\%$-KV evicted \textbf{FVD $= 86.03$, KVD $= 11.02$, $0/24$ exact / $3/24$ near freezes} vs.\ $97.04$ \texttt{Sink+W14} and $110.93\text{--}111.39$ dense baselines with $4\text{--}7/24$ exact / $24/24$ near freezes), while cutting physical $36.9\text{k}$-token ($144\text{f}{\times}256$) KV VRAM \textbf{$5.83\times$} vs.\ 4-group dense ($B{=}4$: $294.2$ vs.\ $1{,}716\text{ MB}$ at $7.36\%$ live KV; VRAM-only un-graphed showcase). However, because fixed-step $\varepsilon$-annealing ($1{,}000$ steps, $27.8\%$) fired while $256{\times}256$ validation NLL was still $3.51$ (before $16{\times}16$ spatial syntax converged), \texttt{Jacobian (2-tier)} suffered $96\text{f}$ drift ($2.590$, eviction $\mathrm{KL}{=}0.181$) and visual washout ($16.88\text{--}17.83\text{ dB}$, App.\ $\mathrm{MMD}^2$ $22.8\text{--}44.2$). Furthermore, all four $256\text{px}$ arms showed near-zero action sensitivity ($\Delta_{\mathrm{act}} \in [-0.001, +0.006]$), making Stage~9B an unconditional high-resolution study. Together with \texttt{UCF-101} ($2.2\text{k}$ steps), this establishes a crisp \textbf{architectural design law}: 1-tier \texttt{Helical} is immune to $\varepsilon$-schedule timing and dominates dense high-spatial-entropy extrapolation, whereas 2-tier \texttt{Jacobian} should \emph{loss-gate} $\varepsilon$-sharpening until spatial syntax stabilizes.
+\end{enumerate}
+
+\begin{table}[h]
+\centering
+\small
+\setlength{\tabcolsep}{3.5pt}
+\caption{Native $256{\times}256$ ($16{\times}16 = 256$ tok/f, $81.9\text{M}$, $3{,}600$ steps, $235.9\text{M}$ tok/arm, $\Delta_{\mathrm{act}} \approx 0$ across all arms). \texttt{96f} rollouts ($n{=}64$) ran at $T{=}0.50$; \texttt{Pause64 3.2s} rollouts ($n{=}24$) ran at $T{=}0.85$.}
+\label{tab:highres}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+$256{\times}256$ Arm ($81.9\text{M}$) & ID $16\text{f}$ Ov $\downarrow$ & \texttt{96f} ($24.6\text{k}$) Ov / Ch $\downarrow$ & \texttt{Pause64 f72} ($\Delta_{\mathrm{all}}$) $\downarrow$ & \texttt{96f} Rollout PSNR / App.\ $\mathrm{MMD}^2$ / FVD & \texttt{Pause64 3.2s} FVD (KVD) $\downarrow$ & Exact / Near Frz \\
+\midrule
+\emph{\texttt{copy\_last\_frame}} & --- & --- & --- & \emph{$21.50$ / $3.77$ / $129.8$} & \emph{$113.64$ ($40.84$)} & \emph{$24$ / $24$} \\
+\texttt{M-RoPE (w2)} & $1.988$ & $1.689$ / $3.437$ & $5.400$ ($+0.839$) & $13.94$ / $68.17$ / $122.2$ & $111.39$ ($35.85$) & $7$ / $24$ \\
+\texttt{M-RoPE (2-tier)} & $1.993$ & $1.636$ / $3.415$ & $4.957$ ($+0.445$) & $16.88$ / $19.13$ / $116.8$ & $110.93$ ($36.37$) & $4$ / $24$ \\
+\texttt{2-tier + Sink(2)+W(14)} & --- & $1.435^\dagger$ / $3.485^\dagger$ & $5.102^\dagger$ & $21.45$ / $3.92$ / $120.9$ & $97.04$ ($21.57$) & $0$ / $0$ \\
+\textbf{\texttt{Helical (1-tier)}} & $\mathbf{1.985}$ & $\mathbf{1.465}$ / $\mathbf{3.264}$ & $5.386$ ($+0.475$) & $\mathbf{20.90}$ / $\mathbf{4.70}$ / $\mathbf{115.3}$ & $108.75$ ($33.61$) & $4$ / $24$ \\
+\texttt{Jacobian (2-tier)} (dense / evict) & $2.037$ & $2.590$ / $4.256^*$ & $\mathbf{4.667}$ ($\mathbf{+0.101}$) & $17.83$ / $22.84$ / $114.7^*$ & $\mathbf{86.03}$ ($\mathbf{11.02}$, $4.8\%$ KV) & $\mathbf{0}$ / $\mathbf{3}$ \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{\textwidth}{\scriptsize \emph{Note:} $^\dagger$16-clip \texttt{sub16} subset (matched \texttt{sub16\_dense} for \texttt{w2}/\texttt{2-tier}/\texttt{Helical}/\texttt{Jacobian}: $1.853, 1.779, 1.599, 2.938$). $^*$Premature fixed-step $\varepsilon$-anneal ($1{,}000$ steps while $\text{val}{=}3.51$) caused \texttt{Jacobian} \texttt{96f} drift (evict $91.1\%$, $\mathrm{KL}{=}0.181$, $16.88\text{ dB}$). On \texttt{Pause64 3.2s}, \texttt{Jacobian} $\tau{=}0.005$ ($5.3\%$ KV) hits FVD $87.03$, $\#1$ KVD $8.26$ ($0/24$ exact, $4/24$ near freezes).}
+\end{table}
+
+\FloatBarrier
+\subsection{Hopper H100 Systems Benchmark: Real Trained-Weight Speedup, VRAM, \& Hybrid FP8}
+\label{sec:systems}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig6_systems_roofline.pdf}
+\caption{Hopper H100 systems benchmark using \textbf{real trained $82\text{M}$ and $197\text{M}$ ($d_{\mathrm{head}}{=}128$) checkpoints}. \textbf{(A)}~\texttt{torch.compile} + \texttt{CUDAGraph} decode speedup vs.\ dense \texttt{M-RoPE (2-tier)} at $512\text{f}$ ($32.8\text{k}$) and $1{,}024\text{f}$ ($65.5\text{k}$) tokens ($1.53{\times}\text{--}2.15\times$ measured contiguous, $1.97{\times}\text{--}2.70\times$ simulated paged roofline, $1.13{\times}\text{--}1.18\times$ at $B{=}1$). \textbf{(B)}~Physical KV VRAM compression vs.\ full 4-head dense KV ($9.2{\times}\text{--}14.6\times$ \texttt{bf16}, stacking analytically to $19.5\times$ on \texttt{144f} and $28.1\times$ on \texttt{Pause64} with hybrid \texttt{FP8+BF16}). \textbf{(C)}~Keeping the 4 Dekker channels in \texttt{bf16} while quantizing content channels to \texttt{FP8 E4M3FN} holds $0.99965$ cosine similarity out to $65.5\text{k}$ tokens.}
+\label{fig:systems}
+\end{figure}
+
+Table~\ref{tab:systems} and Figure~\ref{fig:systems} evaluate real H100 ($80\text{ GB}$ HBM3, PyTorch 2.5.1) training throughput, zero-mask physical KV decode latency using \textbf{real trained checkpoints at both $82\text{M}$ and $197\text{M}$ ($d_{\mathrm{head}}{=}128$)}, VRAM compression, and hybrid \texttt{FP8+BF16} KV quantization.\footnote{Because max \texttt{DROID} episode length is $<512$ frames, $512\text{f}$ ($32.8\text{k}$) and $1{,}024\text{f}$ ($65.5\text{k}$) decode benchmarks replay held-out \texttt{DROID} clips through the real trained $82\text{M}$ and $197\text{M}$ gates (measuring empirical $9.7\%$ live KV at $82\text{M}$ and even sparser $7.51\%$ live KV at trained $197\text{M}$). \emph{Contiguous PhysKV} timings execute exact un-paged padded-to-$L_{\max}$ decoding; \emph{Paged Sim.\ Roofline} timings evaluate per-batch mean live length inside static CUDA graphs without \texttt{PagedAttention}~\cite{kwon2023vllm} block-table indirection overhead; $197\text{M}$ compaction overhead ($\sim 5.9\text{ ms/f}$) was timed with a slightly conservative synthetic $11\%$ keep mask.}
+
+\begin{itemize}
+\item \textbf{Exact parity \& compiled training throughput:} On real \texttt{DROID} $144\text{f}$ ($B{=}4$), in-place physical KV compaction matches masked SDPA eviction to \textbf{$1.14{\times}10^{-5}$ max logit diff} (\texttt{fp32}, $100\%$ exact token match, $\mathrm{KL}{=}0.00011$ \texttt{fp32} / $0.00028$ \texttt{bf16}). Enabling \texttt{torch.compile} + cached \texttt{FlexAttention} \texttt{BlockMask} accelerates $82\text{M}$ \texttt{Jacobian (2-tier)} training $2.13\times$ ($444.5 \to 208.8\text{ ms/step}$, zero Dynamo recompilations across $\varepsilon$-annealing), and end-to-end training step overhead vs.\ compiled \texttt{M-RoPE (2-tier)} drops from $+43.9\%$ at $82\text{M}$ ($128\text{px}$) to \textbf{$+14.2\%$} during full $197\text{M}$ training (Table~\ref{tab:scaling}).
+\item \textbf{Measured wall-clock decode speedup (Inductor + \texttt{CUDAGraph}):} Static-buffer \texttt{CUDAGraph} replay over compiled $T{=}1$ decode converts physical KV eviction into substantial H100 speedups at $32.8\text{k}\text{--}65.5\text{k}$ tokens: at $1{,}024\text{f}$ ($65.5\text{k}$), trained $82\text{M}$ reaches \textbf{$1.53\times$ measured contiguous} ($1.97\times$ simulated paged roofline) at $B{=}16$ and \textbf{$1.13\times$} ($52.7\text{ MB}$, $14.57\times$ VRAM cut) at $B{=}1$; \textbf{real trained $197\text{M}$ ($d_{\mathrm{head}}{=}128$, $7.51\%$ live KV)} outperforms our earlier untrained estimate, achieving \textbf{$2.15\times$ measured contiguous} ($426.82 \to 198.16\text{ ms/f}$, $6.47\times$ VRAM cut vs.\ 4-group dense) and \textbf{$2.70\times$ simulated paged roofline} ($157.93\text{ ms/f}$, $10.28\times$ VRAM cut) at $B{=}16$, and \textbf{$1.18\times$} ($185.9\text{ MB}$, $11.02\times$ VRAM cut vs.\ $2{,}048\text{ MB}$) at $B{=}1$.
+\item \textbf{Hybrid \texttt{FP8+BF16} Dekker KV quantization:} Quantizing content channels ($60/64$ or $124/128$) to \texttt{FP8 E4M3FN} while keeping the 4 Dekker channels in \texttt{bf16} maintains \textbf{$0.99965$ cosine similarity} out to $65.5\text{k}$ tokens (vs.\ $0.99886$ ruler degradation under raw all-FP8), achieving end-to-end 12-layer \texttt{DROID} $144\text{f}$ $\mathrm{KL}{=}0.00333$ ($\Delta\mathrm{NLL} = +0.0054$). Analytically stacking logical retention ($9.94\%$ on \texttt{144f}; $6.9\%$ estimated on \texttt{Pause64}) with the $1.94\times$ hybrid \texttt{FP8+BF16} ratio yields \textbf{$19.51\times$ (\texttt{144f}) to $28.11\times$ (\texttt{Pause64} est.) analytical KV VRAM compression}.
+\end{itemize}
+
+\begin{table}[h]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\caption{Hopper H100 systems benchmark using \textbf{real trained $82\text{M}$ and $197\text{M}$ ($d_{\mathrm{head}}{=}128$) weights}: \texttt{torch.compile} + \texttt{CUDAGraph} decode latency and KV VRAM compression vs.\ full 4-head dense KV at $1{,}024\text{f}$ ($65.5\text{k}$ tokens).}
+\label{tab:systems}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccc}
+\toprule
+Scale / Regime & Configuration & Decode $\text{ms/frame}$ $\downarrow$ & Speedup vs.\ Dense 2T $\uparrow$ & Alloc. KV (MB) $\downarrow$ & VRAM Ratio vs.\ Full Dense $\uparrow$ & Live KV Ret. \\
+\midrule
+$82\text{M}$ ($d_h{=}64$, trained) & Dense \texttt{M-RoPE (2-tier)} ($B{=}16$) & $189.71$ & $1.00\times$ & $6{,}162$ & $1.99\times$ (rulers) & $50.1\%$ \\
+$65.5\text{k}$ tok & \texttt{M-RoPE (2-tier) + Sink(2)+W(22)} ($B{=}16$) & $56.73$ & $3.34\times$ (lossy) & $156$ & $78.72\times$ (lossy) & $1.2\%$ \\
+ & \texttt{Jacobian (2-tier)} Contiguous PhysKV & $123.79$ & $\mathbf{1.53\times}$ & $2{,}624$ & $4.68\times$ & $9.7\%$ \\
+ & \texttt{Jacobian (2-tier)} Paged Sim.\ Roofline & $96.28$ & $\mathbf{1.97\times}^*$ & $1{,}331$ & $\mathbf{9.23\times}^*$ & $9.7\%$ \\
+ & \texttt{Jacobian (2-tier)} Streaming ($B{=}1$) & $61.05$ (vs.\ $68.84$) & $\mathbf{1.13\times}$ & $52.7$ (vs.\ $768$ / $385$) & $\mathbf{14.57\times}$ ($7.31\times$ vs.\ 2T) & $6.0\%$ \\
+\midrule
+$197\text{M}$ ($d_h{=}128$, trained) & Dense \texttt{M-RoPE (2-tier)} ($B{=}16$) & $426.82$ & $1.00\times$ & $16{,}432$ & $1.99\times$ (rulers) & $50.1\%$ \\
+$65.5\text{k}$ tok & \texttt{Jacobian (2-tier)} Contiguous PhysKV & $198.16$ & $\mathbf{2.15\times}$ & $5{,}068$ & $\mathbf{6.47\times}$ & $7.5\%$ \\
+ & \texttt{Jacobian (2-tier)} Paged Sim.\ Roofline & $157.93$ & $\mathbf{2.70\times}^*$ & $3{,}189$ & $\mathbf{10.28\times}^*$ & $7.5\%$ \\
+ & \texttt{Jacobian (2-tier)} Streaming ($B{=}1$) & $94.59$ (vs.\ $111.56$) & $\mathbf{1.18\times}$ & $185.9$ (vs.\ $2{,}048$ / $1{,}027$) & $\mathbf{11.02\times}$ ($5.52\times$ vs.\ 2T) & $7.0\%$ \\
+\midrule
+Analytical & \texttt{144f} PhysKV + Hybrid \texttt{60 FP8+4 BF16} & --- & --- & End-to-end $\mathrm{KL}{=}0.0033$ & $\mathbf{19.51\times}$ (\texttt{Pause64}: $\mathbf{28.11\times}$ est.) & $9.94\%$ ($6.9\%$ est.) \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{\textwidth}{\scriptsize \emph{Note:} Full 4-head dense KV at $1{,}024\text{f}$ is $12{,}288\text{ MB}$ ($768\text{ MB}$ at $B{=}1$) for $82\text{M}$ and $32{,}768\text{ MB}$ ($2{,}048\text{ MB}$ at $B{=}1$) for $197\text{M}$. At $512\text{f}$ ($32.8\text{k}$ tok), trained $197\text{M}$ achieves $1.72\times$ contiguous ($147.85$ vs.\ $254.48\text{ ms/f}$) and $1.99\times$ simulated paged ($127.65\text{ ms/f}$, $8.3\%$ live KV). $^*$Simulated mean-length paged roofline without block-table indirection.}
+\end{table}
+
+\FloatBarrier
+\section{Limitations, Negative Results, and Future Work}
+\label{sec:limitations}
+We transparently disclose six empirical boundaries established by our pre-registered audits:
+\begin{enumerate}
+\item \textbf{Post-Training Pretrained VLM Retrofit Lock-In (Step M0, \texttt{Qwen3-VL-4B}):} Before pivoting to from-scratch video world models, we tested low-budget post-training helical surgery on \texttt{Qwen3-VL-4B}~\cite{bai2025qwen3vl}. Per-head $\sigma_{\mathrm{logit}}$-calibrated 2-plane carving cut step-0 text NLL shock $294\times$ vs.\ blind $T[:-2]$ truncation ($+0.00383$ vs.\ $+1.12632$ nats), yet pretrained $128\text{k}\text{--}262\text{k}$ VLM temporal clocks remained near-saturated, confirming that Helical M-RoPE requires from-scratch pretraining (mirroring the 1D \texttt{OLMo-2-1B}~\cite{olmo2025olmo2} RoPE lock-in law in~\cite{wei2026helical}).
+\item \textbf{Event-Clock vs.\ Jacobian Regime Boundary (\texttt{UCF-101} \& Native $256{\times}256$):} On high-spatial-entropy / slower-layout-convergence regimes (\texttt{UCF-101} $2.2\text{k}$ dense $144\text{f}$ $2.654$ vs.\ $2.488$; native $256{\times}256$ under premature fixed-step $\varepsilon$-annealing at $1{,}000$ steps causing $96\text{f}$ drift $2.590$, $\mathrm{KL}{=}0.181$, and visual washout), 1-tier \texttt{Helical (1-tier)} is immune to $\varepsilon$-schedule sensitivity and sweeps dense long-horizon NLL and RGB ($2.339$ on \texttt{UCF-101}; $1.465 / 20.90\text{ dB}$ on $256\text{px}$). Future high-resolution Jacobian runs should loss-gate $\varepsilon$-annealing so sharpening begins only after spatial syntax converges. In addition, all four $256\text{px}$ arms showed $\Delta_{\mathrm{act}} \approx 0$ (unconditional high-res regime).
+\item \textbf{$197\text{M}$ Single-Seed ID Nuance \& Seed Scope:} Under $0.87$ tok/param ($172\text{M}$ tok) and conservative $\text{lr}_{\max}{=}3{\times}10^{-4}$ ($0.75\times$ of $82\text{M}$'s $4{\times}10^{-4}$), single-seed $197\text{M}$ \texttt{Jacobian (2-tier)} ID NLL sat at $1.655$ ($+0.015$ vs.\ $197\text{M}$ \texttt{M-RoPE (2-tier)}, flat vs.\ $82\text{M}$ $1.652$) despite winning every OOD and rollout axis. Full 3-seed CIs cover \texttt{DROID} $30\text{M}$, \texttt{DROID} $82\text{M}$ unconditional, \texttt{DROID} $82\text{M}$ action-conditioned, and \texttt{berkeley\_rpt} moving camera; $197\text{M}$, $256{\times}256$, \texttt{UCF-101}, and \texttt{MUTEX} are single-seed ($s{=}42$).
+\item \textbf{Pareto Nature of $15\text{ fps}$ K400 3D FVD \& Complementary \texttt{Sink+W}:} Visually collapsed dense baselines can achieve lower raw $112{\times}112$ K400 FVD ($67.7\text{--}74.4$) than \texttt{Jacobian (2-tier)} ($73.9\text{--}80.4$) despite severe appearance breakdown (App.\ $\mathrm{MMD}^2$ $4.89\text{--}8.49$, LPIPS $0.195\text{--}0.221$), requiring joint Pareto reporting. Offline \texttt{Sink(2)+W($L_{\mathrm{train}}$)} remains fast ($3.34\times$) on short-range static PSNR, while trading off occlusion re-exposure, \texttt{Pause64} non-freezing, moving-camera rollouts, and appearance $\mathrm{MMD}^2$.
+\item \textbf{Small-Corpus Overfitting \& Systems Labels:} On tiny pools (\texttt{abc\_\allowbreak 130k\_\allowbreak v3\_\allowbreak smoke}, $69$ train episodes, $29$ epochs), learned gates overfit faster than fixed RoPE ($5.15\text{--}5.73$ vs.\ $4.53\text{--}4.57$). In \S\ref{sec:systems}, $1.97{\times}/2.70\times$ are simulated mean-length paged rooflines (not custom ragged \texttt{PagedAttention} kernels), $19.5{\times}\text{--}28.1\times$ FP8+BF16 is an analytical stacked ratio, and $256\text{px}$ $36.9\text{k}$ ($5.83\times$) is a VRAM-only un-graphed showcase.
+\item \textbf{Proprioceptive Conditioning \& Full 3D Camera Rotation:} Action conditioning uses realized proprioceptive state deltas (\texttt{observation.state}), not commanded controller setpoints. Finally, Helical M-RoPE operates on Eulerian 2D screen patches $(H,W)$ with Abelian $SO(2)$ temporal phase; full $360^\circ$ multi-axis 3D look-away requires lifting temporal transport to non-Abelian $SO(3)$ camera-ray gauge transport, which we leave to companion work.
+\end{enumerate}
+
+\section{Conclusion}
+Replacing wall-clock temporal indexing with a strictly raster-causal event clock, folding the per-patch Jacobian dwell measure $\log(g_{f,p,k}+\varepsilon)$ into four existing 14-bit Dekker channels, and pairing archive memory heads with $O(1)$ local sliding-window rulers turns unmodified FlashAttention/\texttt{FlexAttention} into a rate-invariant, physically self-compacting $2\text{D}{+}T$ video world model. Across five real-video corpora ($>6.2\text{M}$ tokenized frames), multi-seed $30\text{M}$/$82\text{M}$ and $197\text{M}$ ($d_{\mathrm{head}}{=}128$) scaling studies, $256{\times}256$ high-resolution stress tests, canonical Kinetics-400 3D FVD and moving-camera closed-loop rollouts, and real trained-weight H100 systems benchmarks, Helical M-RoPE dominates the OOD generalization and closed-loop Pareto frontier---eliminating post-pause freezing ($0/32$ vs.\ $11\text{--}15/32$) and sweeping 3-seed moving wrist-camera rollouts ($22.74\text{ dB}$ at $13.4\%$ KV)---while physically evicting $84\%\text{--}94\%$ of KV cache for $2.15\times$ measured contiguous H100 decode speedups ($2.70\times$ simulated paged roofline) and $19.5{\times}\text{--}28.1\times$ analytical stacked KV VRAM compression.
+
+{\small
+\bibliographystyle{plain}
+\bibliography{references}
+}
+
+\clearpage
+\appendix
+\section{Model Specifications, Training Protocol, \texttt{UCF-101} Sweep, \& Compute Ledger}
+
+Table~\ref{tab:arch} and Table~\ref{tab:hyperparams} list the exact architectural dimensions, parameter counts, training schedules, and evaluation protocols across all benchmarks.
+
+\begin{table}[h!]
+\centering
+\small
+\caption{Exact Transformer configurations across $30.1\text{M}$, $81.8\text{M}$, and $197\text{M}$ benchmarks (canonical WGMMA $d_{\mathrm{ff}} \bmod 16 = 0$, $V{=}8{,}192$, $\text{rope\_base}{=}10{,}000$, $d_g{=}32$, \texttt{value\_mode="none"}).}
+\label{tab:arch}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+Scale & $L$ & $d_{\mathrm{model}}$ & $H_q / H_{kv}$ & $d_{\mathrm{head}}$ & $(T, H, W)$ Pairs (Base / Helical) & $d_{\mathrm{ff}}$ (Base / Helical) & Params (Base / Helical) \\
+\midrule
+$30.1\text{M}$ & $8$ & $512$ & $8 / 4$ & $64$ & $(8,12,12)$ / $(6,12,12)$ & $1600$ / $1568$ ($1576^\dagger$) & $30.16\text{M}$ / $30.09\text{M}$ ($-0.22\%$; $30.19\text{M}^\dagger$) \\
+$81.8\text{M}$ & $12$ & $768$ & $12 / 4$ & $64$ & $(8,12,12)$ / $(6,12,12)$ & $2048$ / $2016$ ($2024^*$) & $81.81\text{M}$ / $81.51\text{M}$ ($-0.36\%$; $81.74\text{M}^*$) \\
+$197\text{M}$ & $16$ & $1024$ & $8 / 4$ & $128$ & $(24,20,20)$ / $(22,20,20)$ & $2816$ / $2784$ & $197.31\text{M}$ / $197.04\text{M}$ ($-0.13\%$, act-cond) \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{\textwidth}{\scriptsize \emph{Note:} $^\dagger$Stage~3B/4A (\texttt{DROID} $30.2\text{M}$) and Stage~5 Seed-42 (\texttt{berkeley\_rpt}, \texttt{MUTEX}) helical arms used $d_{\mathrm{ff}}{=}1576$ ($30.19\text{M}$, $+0.11\%$); \texttt{UCF-101} and Stage~9C \texttt{berkeley\_rpt} Seeds~$101, 202$ used WGMMA-aligned $d_{\mathrm{ff}}{=}1568$ ($30.09\text{M}$, $-0.22\%$). $^*$Seed~42 $81.8\text{M}$ helical arms used $d_{\mathrm{ff}}{=}2024$ ($81.74\text{M}$, $-0.09\%$); Seeds~$101, 202$ and action-conditioned runs used WGMMA-aligned $d_{\mathrm{ff}}{=}2016$ ($81.51\text{M}$ uncond / $81.62\text{M}$ act-cond vs.\ $81.91\text{M}$ base, $-0.36\%$).}
+\end{table}
+
+\begin{table}[h!]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\caption{Training hyperparameters and evaluation protocol across all corpora (all runs use AdamW $\beta{=}(0.9,0.95)$, weight decay $0.1$ on non-embedding 2D weights only, grad clip $1.0$, \texttt{bf16} autocast, cosine LR decay to $0.1\,\text{lr}_{\max}$, and canonical $20\%$ log-linear $\varepsilon$-annealing $50 \to 10^{-4}$ unless noted).}
+\label{tab:hyperparams}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+Experiment & Scale & Native / Train FPS (Stride) & Steps (Tok/Arm) & $\text{lr}_{\max}$ & Warmup & Eval Clips (ID/FPS/Long/Evict) & $W_{\mathrm{prot}}$ (Helical / Jac) \\
+\midrule
+\texttt{DROID} 3-Seed & $30.2\text{M}$ & $15 / 5\text{ fps}$ ($\text{s}{=}3$) & $1{,}600$ ($78.6\text{M}$) & $6{\times}10^{-4}$ & $10\%$ & $64 / 64 / 48 / 16$ & $4 / 0$ \\
+\texttt{DROID} 3-Seed & $81.8\text{M}$ & $15 / 5\text{ fps}$ ($\text{s}{=}3$) & $2{,}100$ ($103.2\text{M}$) & $4{\times}10^{-4}$ & $10\%$ & $64 / 64 / 48 / 16$ & $4 / 0$ \\
+\texttt{UC Berkeley RPT} (3s) & $30.1\text{M}$ & $30 / 10\text{ fps}$ ($\text{s}{=}3$) & $1{,}400$ ($68.8\text{M}$) & $6{\times}10^{-4}$ & $10\%$ & $64 / 64 / 48 / 16$ & $4 / 0$ \\
+\texttt{UCF-101} (Split 1) & $30.1\text{M}$ & $25 / 8.33\text{ fps}$ ($\text{s}{=}3$) & $1{,}500 / 2{,}200$ ($73.7 / 108.1\text{M}$) & $6{\times}10^{-4}$ & $6.7\% / 10\%^*$ & $64 / 64 / 48 / 16$ & $1 / 0$ \\
+\texttt{UT Austin MUTEX} & $30.2\text{M}$ & $20 / 5\text{ fps}$ ($\text{s}{=}4$) & $700$ ($34.4\text{M}$) & $6{\times}10^{-4}$ & $10\%$ & $64 / 64 / 48 / 16$ & $4 / 0$ \\
+\texttt{DROID} Action-Cond.\ (3s) & $81.9\text{M}$ & $15 / 5\text{ fps}$ ($\text{s}{=}3$) & $3{,}000$ ($147.5\text{M}$) & $4{\times}10^{-4}$ & $10\%$ & $64 / 64 / 48 / 16$ & $4 / 0$ \\
+\texttt{DROID} Action-Cond.\ Scale & $197\text{M}$ & $15 / 5\text{ fps}$ ($\text{s}{=}3$) & $3{,}500$ ($172.0\text{M}$) & $3{\times}10^{-4}$ & $10\%$ & $64 / 64 / 48 / 16$ & $4 / 0$ \\
+\texttt{DROID} Native $256{\times}256$ & $81.9\text{M}$ & $15 / 5\text{ fps}$ ($16\text{f}, 4\text{k}$ tok) & $3{,}600$ ($235.9\text{M}$) & $6{\times}10^{-4}$ & $10\%$ & $64 / 64 / 48 / 16$ & $4 / 0$ ($\varepsilon$: $1\text{k}$ st) \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{\textwidth}{\scriptsize \emph{Note:} $^*$\texttt{UCF-101} used $6.7\%$ warmup in the initial $1{,}500$-step 5-arm run and $10\%$ warmup in both the canonical $20\%$-anneal $1{,}500$-step \texttt{Jacobian (2-tier)} run and all three $2{,}200$-step arms. All $128\text{px}$ runs use batch size $32$ ($F_{\mathrm{train}}{=}24, T_{\mathrm{train}}{=}1{,}536$); $256\text{px}$ uses batch size $16$ ($F_{\mathrm{train}}{=}16, T_{\mathrm{train}}{=}4{,}096$).}
+\end{table}
+
+\textbf{\texttt{UCF-101} Eviction Threshold Sweep ($\varepsilon$-anneal $20\%$, $1{,}500$ steps, $W_{\mathrm{prot}}{=}0$):} Across $\tau \in \{0.001, 0.005, 0.01, 0.02, 0.05\}$, \texttt{Jacobian (2-tier)} smoothly trades eviction fraction against KL on \texttt{144f} ($79.72\% / 0.00038$, $80.13\% / 0.00042$, $80.62\% / 0.00056$, $81.55\% / 0.00132$, $83.90\% / 0.01119$) while improving evicted \texttt{144f} Ov ($2.040 \to 1.999$) and holding \texttt{Mid-ReExp} at $3.320\text{--}3.368$; on \texttt{Pause64}, it evicts $90.0\%\text{--}91.2\%$ at $\mathrm{KL}=0.00062\text{--}0.00369$.
+
+\textbf{Complete Cumulative Modal H100 Spend (All Experiments Through Phase 3, Frozen at $\$85.098 / \$100.00$):} Stages M0--6 closure (M0 VLM diagnostic, \texttt{DROID} $836\text{k}$ tokenization, $30\text{M}$ ablations \& 3-seed, $82\text{M}$ 5-arm + rollouts, \texttt{MUTEX}, \texttt{berkeley\_rpt} $1{,}400$-step, \texttt{abc\_smoke}): $\$25.772$; Phase~1 (Stage~7A systems + CG patch $\$2.862$, Stage~7B \texttt{UCF-101} $\$2.092$, Stage~7C $\$1.047$, Gate~8 micro-patch \texttt{UCF}/\texttt{YaRN} $\$1.169$ + Inductor CG $\$0.855$): $\$8.025$ (cumul.\ $\$33.797$); Phase~2 (Stage~8A $4.05\text{M}$ \texttt{DROID} alignment $\$2.246$, Stage~8C $82\text{M}$ 3-seed + \texttt{VideoRoPE*} $\$4.829$, Stage~8B-v1 pre-\texttt{RMSNorm} pilot $\$7.281$, Stage~8B-v2 3-seed + evals $\$10.187$): $\$24.543$ (cumul.\ $\$58.340$); Phase~3 (Stage~9C \texttt{berkeley\_rpt} 3-seed + 48 rollouts $\$1.719$, Stage~9A $197\text{M}$ smoke $\$0.062$ + 4-arm scaling $\$4.664$, Stage~9D-1 K400 3D FVD + $5\text{ fps}$ $3.2\text{s}$ $\$1.973$, Stage~9D-2 trained $197\text{M}$ rollouts + real trained H100 roofline $\$2.699$, Stage~9B native $256{\times}256$ tokenize $\$2.492$ + v1 timeout $\$6.593$ + v2 converged $\$6.556$): $\$26.758$. Total cumulative spend across all completed runs, resumed checkpoints, and failed/timed-out pilots: \textbf{$\$85.098 / \$100.00$} (calibrated at $\$4.30$/H100-hr; $\$14.902$ unspent safety reserve).
+
+\end{document}

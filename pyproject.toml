@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "helical-mrope"
+version = "1.0.0"
+description = "Event-Clock and Riemannian-Jacobian Helical M-RoPE for Causal 2D+T Video World Models"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+    { name = "Peter Wei" },
+]
+keywords = [
+    "rope",
+    "m-rope",
+    "video-world-models",
+    "kv-cache-eviction",
+    "transformers",
+    "attention",
+]
+dependencies = [
+    "torch>=2.5.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "numpy>=1.26",
+]
+eval = [
+    "numpy>=1.26",
+    "matplotlib>=3.8",
+    "pillow>=10.0",
+    "torchvision>=0.20",
+    "lpips>=0.1.4",
+    "timm>=1.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/metanoetes/helical-mrope"
+Repository = "https://github.com/metanoetes/helical-mrope"
+
+[tool.setuptools.packages.find]
+include = ["helical_mrope*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

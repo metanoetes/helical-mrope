@@ -1,8 +1,9 @@
-"""Parameter-matched ~31M 5-arm 2D+T Autoregressive Discrete-Video World Model (`VIDEO_WM_32M_v2`).
+"""Causal 2D+T Discrete-Video World Model suite (`30M / 82M / 197M`, `d_head = 64 / 128`).
 
-Supports all 5 pre-registered arms with `< 0.12%` parameter spread (`0.000%` between Naive & Jacobian
-Helical M-RoPE), locked `rope_base = 10,000.0`, per-head QK-RMSNorm on ALL 5 arms, and eval-time
-controls (`sliding_window_frames`, `sink_window_frames`, and `evict_gate_threshold`).
+Implements all 14 architectural arms (`VIDEO_WM_ARMS`), including standard `M-RoPE`, `VideoRoPE`-style
+low-frequency `T`, `HoPE`, Event-Clock `naive_helical_mean_rot`, and 2-tier `jacobian_helical_2tier_w4`
+with matched `standard_mrope_2tier_w4`, optional causal proprioceptive action conditioning (`action_dim`),
+`FlexAttention` local rulers, zero-mask in-place physical KV compaction, and eval-time `YaRN-T` / `Sink+W`.
 """
 
 from __future__ import annotations

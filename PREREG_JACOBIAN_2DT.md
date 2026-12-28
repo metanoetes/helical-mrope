@@ -2,7 +2,7 @@
 
 **Status:** LOCKED BEFORE EXECUTION  
 **Budget:** `$0.00` (Local Apple M1 CPU)  
-**Scope:** `/Users/peterwei/wokshop/helical-mrope/` only.
+**Scope:** `./` only.
 
 ---
 

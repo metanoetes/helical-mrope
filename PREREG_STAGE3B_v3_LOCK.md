@@ -2,7 +2,7 @@
 
 **Status:** LOCKED BEFORE LAUNCH (Directly Implementing Fresh Neon Area-Chair Review #3 `3ce0ac6b` — Strictly NO Stage 3B-v4!)  
 **Estimated Calibrated Modal H100 Cost (`$4.30/hr`, `scaledown_window=2`):** **`~$1.06`** (`$6.097` spent → `~$7.16 / $30.00`, preserving **`~$22.84`** for Stage 4 paper scaling).  
-**Scope:** `/Users/peterwei/wokshop/helical-mrope/` only.
+**Scope:** `./` only.
 
 ---
 

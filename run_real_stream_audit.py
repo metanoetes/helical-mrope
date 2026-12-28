@@ -1,3 +1,4 @@
+import os
 """Zero-shot real-stream novelty & camera-jitter audit ($0, 100% local/sandboxed).
 
 Measures causal EMA cosine-novelty profiles, clock compression ratios, event-boundary
@@ -27,12 +28,12 @@ import torch
 import torch.nn.functional as F
 
 FFMPEG = "/opt/homebrew/bin/ffmpeg"
-VOICEBANK_CLEAN = Path("/Users/peterwei/wokshop/reciprocator/data/voicebank/clean_testset_wav")
-VOICEBANK_NOISY = Path("/Users/peterwei/wokshop/reciprocator/data/voicebank/noisy_testset_wav")
-MUSIC_DIR = Path("/Users/peterwei/wokshop/peterwei/public")
-GUI_DIR = Path("/Users/peterwei/wokshop/pinyin/download")
-PHOTO_DIR = Path("/Users/peterwei/wokshop/peterwei/sc-art")
-TEXT_PATH = Path("/Users/peterwei/wokshop/state-gated-rope/PAPER.md")
+VOICEBANK_CLEAN = Path(os.environ.get("VOICEBANK_CLEAN_DIR", "./data/voicebank/clean_testset_wav"))
+VOICEBANK_NOISY = Path(os.environ.get("VOICEBANK_NOISY_DIR", "./data/voicebank/noisy_testset_wav"))
+MUSIC_DIR = Path(os.environ.get("AUDIT_MUSIC_DIR", "./audit_data/music"))
+GUI_DIR = Path(os.environ.get("AUDIT_GUI_DIR", "./audit_data/gui"))
+PHOTO_DIR = Path(os.environ.get("AUDIT_PHOTO_DIR", "./audit_data/photos"))
+TEXT_PATH = Path(os.environ.get("AUDIT_TEXT_PATH", str(Path(__file__).resolve().parent / "README.md")))
 
 
 # ---------------------------------------------------------------------------
@@ -572,7 +573,7 @@ def main() -> None:
         "video_camera_jitter": audit_video_camera_jitter(),
     }
 
-    out_dir = Path("/Users/peterwei/wokshop/helical-mrope/results")
+    out_dir = Path(__file__).resolve().parent / "results"
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "real_stream_audit.json").write_text(json.dumps(results, indent=2))
 

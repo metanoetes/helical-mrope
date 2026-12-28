@@ -1,3 +1,4 @@
+import os
 """Build held-out VoiceBank-DEMAND Mimi RVQ-0 evaluation bundle ($0 local, fp32 kyutai/mimi).
 
 Encodes 120 real held-out VoiceBank-DEMAND testset utterances into 5 matched multi-utterance streams:
@@ -24,10 +25,10 @@ import torch
 from transformers import MimiModel
 
 FFMPEG = "/opt/homebrew/bin/ffmpeg"
-CLEAN_DIR = Path("/Users/peterwei/wokshop/reciprocator/data/voicebank/clean_testset_wav")
-NOISY_DIR = Path("/Users/peterwei/wokshop/reciprocator/data/voicebank/noisy_testset_wav")
-OUT_NPZ = Path("/Users/peterwei/wokshop/helical-mrope/audit_data/voicebank_mimi_eval.npz")
-OUT_META = Path("/Users/peterwei/wokshop/helical-mrope/audit_data/voicebank_mimi_eval_meta.json")
+CLEAN_DIR = Path(os.environ.get("VOICEBANK_CLEAN_DIR", "./data/voicebank/clean_testset_wav"))
+NOISY_DIR = Path(os.environ.get("VOICEBANK_NOISY_DIR", "./data/voicebank/noisy_testset_wav"))
+OUT_NPZ = Path(__file__).resolve().parent / "audit_data/voicebank_mimi_eval.npz"
+OUT_META = Path(__file__).resolve().parent / "audit_data/voicebank_mimi_eval_meta.json"
 SR = 24000
 FRAME_SAMPLES = 1920  # 24000 / 12.5 = 1920 samples per Mimi frame
 

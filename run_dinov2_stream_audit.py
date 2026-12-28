@@ -1,3 +1,4 @@
+import os
 """Phase 0 Real-Stream Visual Audit using frozen `facebook/dinov2-small` patch tokens ($0 local).
 
 Tests causal coarse-slot EMA novelty + per-slot deadzone Boltzmann smooth-max (`slot_pool_mode="lse"`)
@@ -24,11 +25,11 @@ import torch
 import torch.nn.functional as F
 
 FFMPEG = "/opt/homebrew/bin/ffmpeg"
-ROOT = Path("/Users/peterwei/wokshop/helical-mrope")
+ROOT = Path(__file__).resolve().parent
 AUDIT_DATA = ROOT / "audit_data"
 DINO_DIR = AUDIT_DATA / "dinov2_small"
-GUI_DIR = Path("/Users/peterwei/wokshop/pinyin/download")
-PHOTO_DIR = Path("/Users/peterwei/wokshop/peterwei/sc-art")
+GUI_DIR = Path(os.environ.get("AUDIT_GUI_DIR", str(ROOT / "audit_data/gui")))
+PHOTO_DIR = Path(os.environ.get("AUDIT_PHOTO_DIR", str(ROOT / "audit_data/photos")))
 OUT_DIR = ROOT / "results"
 
 IMAGENET_MEAN = torch.tensor([0.485, 0.456, 0.406], dtype=torch.float32).view(1, 3, 1, 1)

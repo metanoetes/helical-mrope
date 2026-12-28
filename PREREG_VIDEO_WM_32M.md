@@ -2,7 +2,7 @@
 
 **Status:** LOCKED AFTER FRESH NEON (XHIGH) AREA-CHAIR REVIEW #1 (`953ee40f`, Verdict: `GO WITH MANDATORY REVISIONS`)  
 **Budget Cap:** Stage 3A **`~$0.15–$0.25`** (hard gate before Stage 3B) + Stage 3B **`~$2.20–$2.80`** = **`<= $3.05` total** (all-in H100 rate `$4.30/hr`, `scaledown_window=2`; `$28.928` remaining in `$30.00` cap → preserves **`>= $25.88`**).  
-**Scope:** `/Users/peterwei/wokshop/helical-mrope/` only.
+**Scope:** `./` only.
 
 ---
 

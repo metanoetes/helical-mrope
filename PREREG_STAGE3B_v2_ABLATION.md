@@ -2,7 +2,7 @@
 
 **Status:** LOCKED BEFORE LAUNCH (Directly Implementing Fresh Neon Area-Chair Review #2 `343cd02f`)  
 **Estimated Calibrated Modal H100 Cost (`$4.30/hr`, `scaledown_window=2`):** **`~$2.13`** (`$3.616` spent so far → `~$5.75 / $30.00`, preserving **`~$24.25`**).  
-**Scope:** `/Users/peterwei/wokshop/helical-mrope/` only.
+**Scope:** `./` only.
 
 ---
 

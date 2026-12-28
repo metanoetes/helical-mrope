@@ -36,7 +36,7 @@ image = (
         "numpy>=1.26.0",
     )
     .add_local_dir(
-        "/Users/peterwei/wokshop/helical-mrope/helical_mrope",
+        str(Path(__file__).resolve().parent / "helical_mrope"),
         remote_path="/root/helical_mrope",
     )
 )

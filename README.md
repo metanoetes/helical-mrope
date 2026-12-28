@@ -1,49 +1,94 @@
-# Helical M-RoPE
+# Helical M-RoPE: Proper-Time Transport & Physical KV Eviction for Causal Video World Models
 
-Event-driven temporal **Helical State-Gated M-RoPE** for streaming video, GUI agents, and 1D speech/audio Transformers—leaving 2D spatial `(H, W)` RoPE deterministic and executing inside unmodified `F.scaled_dot_product_attention(..., enable_gqa=True)` with write-once streaming KV caches.
+**Author:** Peter Wei (`peterwei.org`)  
+**Paper & Artifacts:** [`PAPER.md`](PAPER.md) · [`paper/main.tex`](paper/main.tex) · [`paper/helical_mrope.pdf`](paper/helical_mrope.pdf) · [`FINAL_PAPER_SUMMARY.md`](FINAL_PAPER_SUMMARY.md)
 
-## Architecture (`helical_mrope/mrope_gqa.py`)
+Causal video Transformers (`M-RoPE`, `VideoRoPE`, `HoPE`) advance temporal phase by wall-clock frame index $t$, causing rotary phase drift, closed-loop visual collapse, and post-pause freezing under variable frame rates (`3×–4×` FPS), idle pauses (`Pause64`), and long-horizon rollouts (`5×–6×` training length). Fixed-window truncation (`StreamingLLM` / `Sink+W`) stabilizes short horizons only by amputating long-range memory.
 
-`HelicalMRoPEGQA` combines the validated findings from our local `$0` 54-model `2D+T` kill-gate ([`SUMMARY_2DT_KILLGATE.md`](SUMMARY_2DT_KILLGATE.md)) and real-stream camera-jitter audit ([`results/real_stream_audit.md`](results/real_stream_audit.md)):
+**Helical M-RoPE** resolves both failure modes inside unmodified FlashAttention and `FlexAttention` (**zero custom attention kernels**, `-0.09%` to `-0.36%` *fewer* parameters than matched `M-RoPE`):
 
-1. **Coarse-Grid (`4×4`) Slot-EMA + Learnable Per-Group Dead-Zone (`τ_k = softplus(β_k)`):**
-   - Spatially pools patch probes to `4×4 = 16` coarse slots (`1×1` for 1D audio), runs exact chunked causal EMA along the frame axis, pools per-slot cosine novelty via smooth RMS to a single frame scalar $g_{f,k} = \tanh(\kappa_k \operatorname{ReLU}(\bar{\nu}_{f,k} - \tau_k))$, and broadcasts $C_{f,k}^{(T)}$ identically across all patches in frame `f`.
-   - Guarantees **Intra-Frame Identity** ($\Delta C = 0$ inside every frame: undistorted 2D `(H, W)` RoPE + $R(0) = I$ Value identity) and **Global Causal Monotonicity** ($C_m \ge C_n$).
-   - Silences H.264 compression, blinking GUI cursors, noisy speech floors, `±6px` handheld shake, and smooth panning (`3,775×–6,217×` SNR) while preserving localized object-move detection (`31.8×` SNR vs. `0.8×` global pooling) at `16×` smaller EMA state.
-2. **14-Bit Dekker Double-`bf16` Helical Split (`124+4 = 128` or `60+4 = 64`, zero dead weights):**
-   - Keeps **100% of `(H, W)` spatial planes intact**, trimming only 2 temporal planes (`(16,24,24) → (14,24,24)` for Qwen2.5/3-VL `d_head = 128`; `(8,12,12) → (6,12,12)` for GLM-5.4 `d_head = 64` MLA RoPE slice) with `_apply`-preserved `fp32` `inv_freq`.
-3. **Validated Value Modes (`value_mode`):**
-   - `"tslice"` *(canonical GQA VLM)*: rotates ONLY the `T` channels of `V`, leaving `(H, W)` content channels free of clock-jitter distortion.
-   - `"none"` *(canonical MLA / GLM-5.4 & step-0 VLM retrofit)*: unrotated `V`—preserves MLA matrix absorption and exact step-0 parity on retrofitted weights.
-   - `"full"` *(1D audio / ablation)*: rotates all `d_head` Value channels.
-4. **Live Streaming Cache (`HelicalMRoPECache`):**
-   - Write-once immutable `(K, V)` cache supporting both frame-by-frame video/GUI ingestion (`step_frame`) and `T = 1` autoregressive decoding (`step_token`), matching parallel prefill to `< 1e-4`.
+1. **Strictly Raster-Causal `2D+T` Event Clock (`naive_helical_mean_rot`):** Replaces wall-clock $t$ with a 1-frame-lagged, patch-matched causal EMA dead-zone clock $C_{f,k} = \sum_{\tau < f} g_{\tau,k}$ (`0.000000` future-patch leak, exact `1/K` FPS-linear mean pooling, exact intra-frame `(H,W)` identity) and 14-bit Dekker double-`bf16` helical damping (`value_mode="none"`, QK-only transport).
+2. **Zero-Channel-Cost Riemannian Jacobian Measure & 2-Tier Physical KV Eviction (`jacobian_helical_2tier_w4`):** Folds the per-patch log-dwell bias $b_{n,k} = \log(g_{f_n,p_n,k} + \varepsilon)$ (pole-free log-linear annealing $\varepsilon: 50 \to 10^{-4}$ via zero-recompile `jacobian_eps_buf`) directly into the 4 existing Dekker key channels on archive KV groups (`hk = 0, 1`) paired with fixed $O(1)$ local sliding-window rulers (`hk = 2: W = 4`, `hk = 3: W = 2`). Near-static patches ($g_{f,p,k} \le \tau$) receive vanishing weight and are **physically evicted in-place from the KV cache** (`attn_mask=None`, `W_prot = 0`, finite `-2048.0` Dekker sentinel for ragged batches).
 
-## Quickstart
+![Flagship 5 fps 3.2s Zero-Action Pause64 Resumption (81.9M Action-Conditioned DROID)](results/rollout_visuals_stage9d1/stage9d1_5fps_pause64_3p2s_ep0.png)
+
+*Figure 1 (`Stage 9D-1`, `81.9M` action-conditioned DROID, `5 fps 3.2s Zero-Action Pause64 Resumption`, `T=0.85`): `Copy`, `M-RoPE (w2)`, `M-RoPE (2-tier)`, and `Sink(2)+W(22)` freeze on `11–15/32` exact (`27–28/32` near) rollouts (`FVD 131.5–133.2`), while `Jacobian (2-tier)` dense and `94.1%`-evicted (`5.9%` KV) cleanly articulate the arm (`0/32` exact freezes, `FVD 100.0–104.3`, `KVD 19.1–24.1`).*
+
+---
+
+## Headline Verified Results
+
+All tables, effect sizes, metric quarantines, and honest limitations are compiled in [`FINAL_PAPER_SUMMARY.md`](FINAL_PAPER_SUMMARY.md) and backed by raw JSON logs in [`results/`](results/).
+
+| Benchmark / Axis | Matched Baseline (`M-RoPE 2-tier` / `Sink+W`) | **Helical / Jacobian M-RoPE** | Source JSON |
+|---|---|---|---|
+| **DROID `81.8M` Uncond (3 seeds)** | `144f`: `1.253/4.398`, `MidRe`: `3.857`, `Pause64 Δ`: `+1.017` | **Jac 2-tier:** `1.192/4.003`, `MidRe 3.334`, **`+0.058` (`17.5×`↓)**, `89.1%` ev (`KL 0.0012`) | [`stage8c_82m_multiseed.json`](results/stage8c_82m_multiseed.json) |
+| **Moving Wrist Cam `berkeley_rpt` (3 seeds, `48` rollouts)** | Dense: `20.66 dB` (`13.36` Mot); `Sink+W`: `21.53 dB` (`14.54` Mot) | **Jac evict (`13.4%` KV):** **`22.74 dB` (`14.89` Mot, `+1.09 > copy`)**, `0.8046 SSIM`, `0.1319 LPIPS` | [`stage9c_berkeley_3seed.json`](results/stage9c_berkeley_3seed.json) |
+| **Action-Cond `4.05M` DROID `81.9M` (3 seeds) & `197M`** | `82M`: `MidRe 3.244`, `Pause64 Δ +0.977`; `197M`: `AppMMD² 4.67–7.26` | **`82M`:** `MidRe 2.758`, **`20.5×`↓ Pause** (`89.7%` ev); **`197M`:** **`#1 AppMMD² 1.80`**, **`#1 Mot 13.36 dB`**, `+14.2%` train overhead | [`stage8b_v2_action_cond_82m.json`](results/stage8b_v2_action_cond_82m.json), [`stage9a_197m_scaling.json`](results/stage9a_197m_scaling.json) |
+| **`5 fps 3.2s Pause64` Resumption (`n=32, 81.9M`)** | `2tier` / `Sink+W`: `FVD 131.5–133.2`, `11–15/32` exact freezes | **Jac dense / `5.9%` KV:** **`FVD 100.0 / 104.3`**, **`KVD 19.1 / 24.1`**, **`0/32` exact freezes** | [`stage9d1_fvd_and_5fps.json`](results/stage9d1_fvd_and_5fps.json) |
+| **Real Trained `197M d_head=128` H100 (`65.5k` tok)** | Dense `2tier_w4` (`B=16`): `426.8 ms/f`, `16.4 GB` (`32.8 GB` 4-grp) | **`7.5%` live KV:** **`2.15×` measured contig** (`6.47×` VRAM) / **`2.70×` paged-sim** (`10.28×` VRAM); `B=1`: **`11.02×` VRAM**; **`19.5×–28.1×`** analytical w/ FP8+BF16 | [`stage9d2_197m_closure.json`](results/stage9d2_197m_closure.json), [`stage7a_systems_benchmark.json`](results/stage7a_systems_benchmark.json) |
+| **Native `256×256` (`24.6k–36.9k` tok) Regime Boundary** | Dense `2tier` / `w2`: `96f` `1.636/1.689`, `16.88/13.94 dB` | **Helical 1-tier:** **`#1 1.465`**, **`20.90 dB` (`+4.03/+6.96 dB`)**; **Jac 2-tier:** **`#1 Pause64 FVD 86.0`** (`4.8%` KV), **`5.83×` VRAM** *(honest `96f` premature-anneal drift documented)* | [`stage9b_highres_256px.json`](results/stage9b_highres_256px.json) |
+
+---
+
+## Installation & Quickstart
+
+```bash
+pip install -e ".[dev]"
+```
+
+### Video World Model with Zero-Mask Physical KV Eviction
 
 ```python
 import torch
-from helical_mrope import HelicalMRoPEGQA
+from helical_mrope import VideoWorldModel
 
-# Video / GUI VLM (Qwen2.5/3-VL GQA style, d_head=128, 124+4 Dekker)
-attn = HelicalMRoPEGQA(
-    d_model=2048, n_heads=16, n_kv_heads=4, d_head=128,
-    mrope_section=(14, 24, 24), coarse_grid=(4, 4), value_mode="tslice",
-)
-x = torch.randn(1, 4 * 256 + 16, 2048)  # 4 frames (16x16 patches) + 16 suffix text tokens
-out, diag = attn(x, n_frames=4, grid_hw=(16, 16), return_diagnostics=True)
+model = VideoWorldModel(
+    arm="jacobian_helical_2tier_w4",
+    vocab_size=8192,
+    d_model=512,
+    n_layers=8,
+    n_heads=8,
+    n_kv_heads=4,
+    d_ff=1568,  # 16-aligned for H100 WGMMA
+    grid_hw=(8, 8),
+    action_dim=16,  # optional causal proprioceptive conditioning
+).eval()
 
-# Live frame-by-frame streaming + T=1 text decode
-cache = attn.allocate_cache(batch_size=1, max_seq_len=2048)
-y_f0 = attn.step_frame(x[:, :256, :], cache=cache, grid_hw=(16, 16))
-y_t0 = attn.step_token(x[:, -1:, :], cache=cache, h_coord=7.5, w_coord=7.5)
+tokens = torch.randint(0, 8192, (1, 4 * 64))
+actions = torch.zeros(1, 4, 16)
+with torch.no_grad():
+    logits, _ = model(tokens, n_frames=4, action_cond=actions)  # (1, 256, 8192)
 ```
 
-Drop-in Qwen2.5-VL / Qwen3-VL / GLM-5.4 weight retrofitting: [`examples/qwen_vl_retrofit.py`](examples/qwen_vl_retrofit.py).
+Run the standalone quickstart verifying zero future-patch leak and exact physical KV compaction parity:
+
+```bash
+python examples/video_world_model_quickstart.py
+```
+
+---
 
 ## Verification
 
+Run the full automated unit, causality, and physical KV-cache parity suite (`121 passed, 1 skipped, 0 warnings`):
+
 ```bash
-PYTHONPATH=. /Users/peterwei/wokshop/state-gated-rope/.venv/bin/pytest -v
-# 49 passed in ~2.8s
+pytest -q
 ```
+
+---
+
+## Repository Map
+
+- [`helical_mrope/`](helical_mrope/) — Core PyTorch package (`mrope_gqa.py` attention & Dekker Jacobian, `video_wm.py` 14-arm world models & physical KV cache, `layers.py` / `models.py` / `tasks.py` synthetic kill-gate suite).
+- [`tests/`](tests/) — `121` automated tests covering raster causality (`0.000000` leak), Dekker precision, `eps` annealing, action conditioning, WGMMA alignment, and exact physical KV parity (`1.14×10⁻⁵` `fp32`).
+- [`examples/`](examples/) — Runnable [`video_world_model_quickstart.py`](examples/video_world_model_quickstart.py) and [`qwen_vl_retrofit.py`](examples/qwen_vl_retrofit.py) (diagnostic post-hoc VLM helper; see [`CLOSURE_M0_VLM_PAUSE.md`](CLOSURE_M0_VLM_PAUSE.md) for why from-scratch pretraining is required).
+- [`FINAL_PAPER_SUMMARY.md`](FINAL_PAPER_SUMMARY.md) — Complete Gate #10 publication dossier (Tables 1–7, exact `$85.098` Modal spend ledger, Figure 1/2 manifest, metric quarantines, and honest limitations).
+- [`PAPER.md`](PAPER.md) & [`paper/`](paper/) — Markdown & LaTeX manuscript (`main.tex`, `references.bib`, `generate_figures.py`, compiled `helical_mrope.pdf`).
+- [`results/`](results/) — Raw JSON evaluation outputs and qualitative rollout grids (`rollout_visuals_stage9d1/`, `rollout_visuals_stage8b_v2_act/`, `rollout_visuals_berkeley_rpt/`, `rollout_visuals_stage9b_256px/`).
+- `modal_stage*.py` & `PREREG_*.md` — Reproducible Modal H100 experiment scripts and pre-registration documents across Stages M0–9.
+
+## License
+
+MIT License — see [`LICENSE`](LICENSE).

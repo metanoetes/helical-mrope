@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use Helical M-RoPE in your research, please cite it as below."
+title: "Helical M-RoPE: Proper-Time Transport and Physical KV Eviction for Causal Video World Models"
+version: "1.0.0"
+date-released: "2026-12-27"
+license: MIT
+repository-code: "https://github.com/metanoetes/helical-mrope"
+authors:
+  - family-names: "Wei"
+    given-names: "Peter"
+    website: "https://peterwei.org"

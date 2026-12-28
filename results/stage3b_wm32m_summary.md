@@ -2,8 +2,8 @@
 
 **Run Cost:** `$1.728` (`1,446.6s` on 1× Modal H100 @ `$4.30/hr` all-in)  
 **Cumulative Thread Modal Spend:** **`$3.616 / $30.00`** (`$26.384` remaining)  
-**Raw Data:** [stage3b_wm32m_results.json](file:///Users/peterwei/wokshop/helical-mrope/results/stage3b_wm32m_results.json)  
-**Pre-Registration:** [PREREG_VIDEO_WM_32M.md](file:///Users/peterwei/wokshop/helical-mrope/PREREG_VIDEO_WM_32M.md) + [PREREG_VIDEO_WM_32M_v2_1.md](file:///Users/peterwei/wokshop/helical-mrope/PREREG_VIDEO_WM_32M_v2_1.md)
+**Raw Data:** [stage3b_wm32m_results.json](../results/stage3b_wm32m_results.json)  
+**Pre-Registration:** [PREREG_VIDEO_WM_32M.md](../PREREG_VIDEO_WM_32M.md) + [PREREG_VIDEO_WM_32M_v2_1.md](../PREREG_VIDEO_WM_32M_v2_1.md)
 
 ---
 

@@ -1270,7 +1270,7 @@ try:
 except Exception:
     HAS_MODAL = False
 
-LOCAL_VB_NPZ = Path("/Users/peterwei/wokshop/helical-mrope/audit_data/voicebank_mimi_eval.npz")
+LOCAL_VB_NPZ = Path(__file__).resolve().parent / "audit_data/voicebank_mimi_eval.npz"
 
 if HAS_MODAL:
     app = modal.App("helical-mrope-audio-codec-124m")
@@ -1492,7 +1492,7 @@ if HAS_MODAL:
                 "split_ema2_nope_vault_audio", "arm8_nope_vault", shard_meta,
                 1908, 1024, 32, 8, [1024, 4096, 8192, 16384], 0, eval_lens, 0, seed, 1450.0,
             )
-            out_dir = Path("/Users/peterwei/wokshop/helical-mrope/results")
+            out_dir = Path(__file__).resolve().parent / "results"
             out_dir.mkdir(parents=True, exist_ok=True)
             payload = {
                 "mode": "arm8_nope_vault",
@@ -1555,7 +1555,7 @@ if HAS_MODAL:
             resump_payload = resump_call.get()
 
             # Merge with local 5-arm pilot results into complete 7-arm closure bundle
-            out_dir = Path("/Users/peterwei/wokshop/helical-mrope/results")
+            out_dir = Path(__file__).resolve().parent / "results"
             out_dir.mkdir(parents=True, exist_ok=True)
             pilot_json = out_dir / "audio_codec_124m_pilot.json"
             merged_runs: List[Dict[str, Any]] = []
@@ -1642,7 +1642,7 @@ if HAS_MODAL:
             "prereg_gates": gates,
         }
 
-        out_dir = Path("/Users/peterwei/wokshop/helical-mrope/results")
+        out_dir = Path(__file__).resolve().parent / "results"
         out_dir.mkdir(parents=True, exist_ok=True)
         json_path = out_dir / f"audio_codec_124m_{mode}.json"
         md_path = out_dir / f"audio_codec_124m_{mode}.md"
@@ -1650,7 +1650,7 @@ if HAS_MODAL:
         md = format_markdown_summary(payload)
         md_path.write_text(md)
         if mode == "pilot":
-            Path("/Users/peterwei/wokshop/helical-mrope/SUMMARY_AUDIO_CODEC_124M.md").write_text(md)
+            (Path(__file__).resolve().parent / "SUMMARY_AUDIO_CODEC_124M.md").write_text(md)
         print("\n" + md)
 
 

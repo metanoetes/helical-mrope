@@ -7,7 +7,7 @@ from pathlib import Path
 
 from transformers import AutoModel
 
-OUT = Path("/Users/peterwei/wokshop/helical-mrope/audit_data")
+OUT = Path(__file__).resolve().parent / "audit_data"
 OUT.mkdir(parents=True, exist_ok=True)
 
 CLIPS = {
