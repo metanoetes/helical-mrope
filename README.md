@@ -12,7 +12,7 @@ Causal video Transformers (`M-RoPE`, `VideoRoPE`, `HoPE`) advance temporal phase
 
 ![Flagship 5 fps 3.2s Zero-Action Pause64 Resumption (81.9M Action-Conditioned DROID)](results/rollout_visuals_stage9d1/stage9d1_5fps_pause64_3p2s_ep0.png)
 
-*Figure 1 (`Stage 9D-1`, `81.9M` action-conditioned DROID, `5 fps 3.2s Zero-Action Pause64 Resumption`, `T=0.85`): `Copy`, `M-RoPE (w2)`, `M-RoPE (2-tier)`, and `Sink(2)+W(22)` freeze on `11–15/32` exact (`27–28/32` near) rollouts (`FVD 131.5–133.2`), while `Jacobian (2-tier)` dense and `94.1%`-evicted (`5.9%` KV) cleanly articulate the arm (`0/32` exact freezes, `FVD 100.0–104.3`, `KVD 19.1–24.1`).*
+*Figure 1 (`Stage 9D-1` & `Stage 10`, `81.9M` action-conditioned DROID, `5 fps 3.2s Zero-Action Pause64 Resumption`, `T=0.85`): `Copy`, `M-RoPE (w2)`, `M-RoPE (2-tier)`, `Sink(2)+W(22)`, and authentic `FoX (2-tier)` (ICLR 2025) freeze on `11–26/32` exact (`27–29/32` near) rollouts (`FVD 131.5–134.7`), while `Jacobian (2-tier)` dense and `94.1%`-evicted (`5.9%` KV) cleanly articulate the arm (`0/32` exact freezes, `FVD 100.0–104.3`, `KVD 19.1–24.1`).*
 
 ---
 
@@ -25,7 +25,8 @@ All tables, effect sizes, metric quarantines, and honest limitations are compile
 | **DROID `81.8M` Uncond (3 seeds)** | `144f`: `1.253/4.398`, `MidRe`: `3.857`, `Pause64 Δ`: `+1.017` | **Jac 2-tier:** `1.192/4.003` (`p=.0031/.0347`), `MidRe 3.334` (`p=.0865`), **`+0.058` (`17.5×`↓, `p=.0010`)**, `89.1%` ev (`KL 0.0012`) | [`stage8c_82m_multiseed.json`](results/stage8c_82m_multiseed.json) |
 | **Moving Wrist Cam `berkeley_rpt` (3 seeds, `48` rollouts)** | Dense: `20.66 dB` (`13.36` Mot); `Sink+W`: `21.53 dB` (`14.54` Mot) | **Jac evict (`13.4%` KV):** **`22.74 dB` (`p=.0179/.0493`)**, **`14.89` Mot (`p=.0037/.0484`, `+1.09 > copy`)**, `0.8046 SSIM`, `0.1319 LPIPS` | [`stage9c_berkeley_3seed.json`](results/stage9c_berkeley_3seed.json) |
 | **Action-Cond `4.05M` DROID `81.9M` (3 seeds) & `197M`** | `82M`: `MidRe 3.244`, `Pause64 Δ +0.977`; `197M`: `AppMMD² 4.67–7.26` | **`82M`:** `MidRe 2.758` (`p=.0190`), **`20.5×`↓ Pause** (`p=.0420`, `89.7%` ev); **`197M` (`s42`):** **`#1 AppMMD² 1.80`**, **`#1 Mot 13.36 dB`**, `+14.2%` train overhead | [`stage8b_v2_action_cond_82m.json`](results/stage8b_v2_action_cond_82m.json), [`stage9a_197m_scaling.json`](results/stage9a_197m_scaling.json) |
-| **`5 fps 3.2s Pause64` Resumption (`n=32, 81.9M`)** | `2tier` / `Sink+W`: `FVD 131.5–133.2`, `11–15/32` exact freezes | **Jac dense / `5.9%` KV:** **`FVD 100.0 / 104.3`**, **`KVD 19.1 / 24.1`**, **`0/32` exact freezes** (Fisher `p = 3.5×10⁻⁴` / `7.1×10⁻⁶`) | [`stage9d1_fvd_and_5fps.json`](results/stage9d1_fvd_and_5fps.json) |
+| **`5 fps 3.2s Pause64` Resumption (`n=32, 81.9M`)** | `2tier` / `Sink+W` / `FoX`: `FVD 131.5–134.7`, `11–26/32` exact freezes | **Jac dense / `5.9%` KV:** **`FVD 100.0 / 104.3`**, **`KVD 19.1 / 24.1`**, **`0/32` exact freezes** (Fisher `p = 3.5×10⁻⁴` / `7.1×10⁻⁶` / `3.0×10⁻¹²`) | [`stage9d1_fvd_and_5fps.json`](results/stage9d1_fvd_and_5fps.json), [`stage10a_fox_cope_seed42.json`](results/stage10a_fox_cope_seed42.json) |
+| **Matched `82M` `FoX` / `EMA-FoX` / `CoPE` Head-to-Head (`3s` Tables 1 & 3)** | `FoX`: `26/32` freezes, `MidRe 3.029`, evict `KL 4.2–9.0`; `EMA-FoX`: `11/32` near, evict `KL 0.09–0.10`; `CoPE`: `Pause64 Δ +0.282`, `AppMMD² 4.63`, `1.83×` VRAM, non-evictable | **Jac 2-tier:** beats `FoX` on 3-seed `MidRe` (`p=.0003`) & `Pause64 Δ` (`p=.0011/.026`), beats `CoPE` on 3-seed `Pause64 Δ` (`p=.0157/.0244`) & `AppMMD²` (`2.32 vs 4.63`), **`14×–203×`↓** evict KL vs `EMA-FoX` (`CoPE` leads dense `MidRe` & `15 fps` FVD at `1.83×` VRAM / `3.5×` rollout cost) | [`stage10a_fox_cope_seed42.json`](results/stage10a_fox_cope_seed42.json), [`stage10b_fox_cope_3seed.json`](results/stage10b_fox_cope_3seed.json) |
 | **Real Trained `197M d_head=128` H100 (`65.5k` tok)** | Dense `2tier_w4` (`B=16`): `426.8 ms/f`, `16.4 GB` (`32.8 GB` 4-grp) | **`7.5%` live KV:** **`2.15×` measured contig** (`6.47×` VRAM) / `2.70×` sim. paged roofline (`10.28×` VRAM); `B=1`: **`11.02×` VRAM** *(analytical FP8+BF16: `19.5×–28.1×`)* | [`stage9d2_197m_closure.json`](results/stage9d2_197m_closure.json), [`stage7a_systems_benchmark.json`](results/stage7a_systems_benchmark.json) |
 | **Native `256×256` (`24.6k–36.9k` tok) Failure Boundary (`s42`, uncond)** | Dense `2tier` / `w2`: `96f` `1.636/1.689`, `16.88/13.94 dB` | **Helical 1-tier:** **`#1 1.465`**, **`20.90 dB` (`+4.03/+6.96 dB`)**; **Jac 2-tier:** **FAILED 256px PASS gate** on `96f` (`KL 0.181`, premature `eps_anneal`), won `#1 Pause64 FVD 86.0` (`4.8%` KV) & `5.83×` VRAM | [`stage9b_highres_256px.json`](results/stage9b_highres_256px.json) |
 
@@ -71,7 +72,7 @@ python examples/video_world_model_quickstart.py
 
 ## Verification
 
-Run the full automated unit, causality, and physical KV-cache parity suite (`121 passed, 1 skipped, 0 warnings`):
+Run the full automated unit, causality, and physical KV-cache parity suite (`138 passed, 1 skipped, 0 warnings`):
 
 ```bash
 pytest -q
@@ -81,13 +82,13 @@ pytest -q
 
 ## Repository Map
 
-- [`helical_mrope/`](helical_mrope/) — Core PyTorch package (`mrope_gqa.py` attention & Dekker Jacobian, `video_wm.py` 14-arm world models & physical KV cache, `layers.py` / `models.py` / `tasks.py` synthetic kill-gate suite).
-- [`tests/`](tests/) — `121` automated tests covering raster causality (`0.000000` leak), Dekker precision, `eps` annealing, action conditioning, WGMMA alignment, and exact physical KV parity (`1.14×10⁻⁵` `fp32`).
+- [`helical_mrope/`](helical_mrope/) — Core PyTorch package (`mrope_gqa.py` attention & Dekker Jacobian, `video_wm.py` 17-arm world models including `FoX` / `EMA-FoX` / `CoPE` & physical KV cache, `layers.py` / `models.py` / `tasks.py` synthetic kill-gate suite).
+- [`tests/`](tests/) — `138` automated tests covering raster causality (`0.000000` leak), Dekker precision, `eps` annealing, action conditioning, WGMMA/16-byte alignment, Stage 10 `FoX`/`EMA-FoX`/`CoPE` parity, and exact physical KV parity (`1.14×10⁻⁵` `fp32`).
 - [`examples/`](examples/) — Runnable [`video_world_model_quickstart.py`](examples/video_world_model_quickstart.py) and [`qwen_vl_retrofit.py`](examples/qwen_vl_retrofit.py) (diagnostic post-hoc VLM helper; see [`CLOSURE_M0_VLM_PAUSE.md`](CLOSURE_M0_VLM_PAUSE.md) for why from-scratch pretraining is required).
 - [`FINAL_PAPER_SUMMARY.md`](FINAL_PAPER_SUMMARY.md) — Complete Gate #10 publication dossier (Tables 1–7, exact `$85.098` Modal spend ledger, Figure 1/2 manifest, metric quarantines, and honest limitations).
 - [`PAPER.md`](PAPER.md) & [`paper/`](paper/) — Markdown & LaTeX manuscript (`main.tex`, `references.bib`, `generate_figures.py`, compiled `helical_mrope.pdf`).
 - [`results/`](results/) — Raw JSON evaluation outputs and qualitative rollout grids (`rollout_visuals_stage9d1/`, `rollout_visuals_stage8b_v2_act/`, `rollout_visuals_berkeley_rpt/`, `rollout_visuals_stage9b_256px/`).
-- `modal_stage*.py` & `PREREG_*.md` — Reproducible Modal H100 experiment scripts and pre-registration documents across Stages M0–9.
+- `modal_stage*.py` & `PREREG_*.md` — Reproducible Modal H100 experiment scripts and pre-registration documents across Stages M0–10.
 
 ## License
 

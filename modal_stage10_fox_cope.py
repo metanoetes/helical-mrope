@@ -272,7 +272,7 @@ try:
         .add_local_dir("helical_mrope", remote_path="/root/helical_mrope")
     )
 
-    @app.function(image=train_image, gpu="H100", timeout=7200, scaledown_window=2, max_inputs=1, volumes={"/vol": vol})
+    @app.function(image=train_image, gpu="H100", timeout=7200, scaledown_window=2, single_use_containers=True, volumes={"/vol": vol})
     def train_one_stage10_82m(
         arm: str,
         seed: int,
