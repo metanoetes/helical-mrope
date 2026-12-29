@@ -47,6 +47,7 @@ VIDEO_WM_ARMS: Tuple[str, ...] = (
     "wallclock_decay_jacobian_2tier_w4",
     "helical_nodecay_2tier_w4",
     "jacobian_nodecay_2tier_w4",
+    "event_evict_2ch_2tier_w4",
     "standard_mrope_2tier_w4",
     "fox_dekker_2tier_w4",
     "ema_fox_2tier_w4",
@@ -231,6 +232,13 @@ class BaselineMRoPEGQA(nn.Module):
         use_base_t: bool = False,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         ft = self.inv_freq_t_base if use_base_t else self.inv_freq_t
+        if t_pos.ndim == 2:
+            B_tp = t_pos.shape[0]
+            ang_t = t_pos.unsqueeze(-1) * ft.view(1, 1, -1)
+            ang_h = (h_pos.unsqueeze(-1) * self.inv_freq_h.unsqueeze(0)).unsqueeze(0).expand(B_tp, -1, -1)
+            ang_w = (w_pos.unsqueeze(-1) * self.inv_freq_w.unsqueeze(0)).unsqueeze(0).expand(B_tp, -1, -1)
+            angles = torch.cat([ang_t, ang_h, ang_w], dim=-1).index_select(-1, self.mrope_inv_perm).unsqueeze(1)
+            return torch.cos(angles), torch.sin(angles)
         ang_t = t_pos.unsqueeze(-1) * ft.unsqueeze(0)
         ang_h = h_pos.unsqueeze(-1) * self.inv_freq_h.unsqueeze(0)
         ang_w = w_pos.unsqueeze(-1) * self.inv_freq_w.unsqueeze(0)
@@ -247,6 +255,8 @@ class BaselineMRoPEGQA(nn.Module):
         sink_window_frames: Optional[Tuple[int, int]] = None,
         evict_gate_threshold: Optional[float] = None,
         external_evict_mask: Optional[torch.Tensor] = None,
+        external_t_pos: Optional[torch.Tensor] = None,
+        external_evict_rulers: bool = False,
     ) -> Tuple[torch.Tensor, Optional[Dict[str, torch.Tensor]]]:
         del evict_gate_threshold  # unused for deterministic baselines
         B, T, _ = x.shape
@@ -260,7 +270,11 @@ class BaselineMRoPEGQA(nn.Module):
         k = self.k_norm(k_flat.reshape(B, T, self.n_kv_heads, self.d_head).transpose(1, 2))
         v = v_flat.reshape(B, T, self.n_kv_heads, self.d_head).transpose(1, 2).contiguous()
 
-        t_pos = torch.arange(n_frames, device=device, dtype=torch.float32).repeat_interleave(P)
+        t_pos = (
+            external_t_pos.to(device=device, dtype=torch.float32)
+            if external_t_pos is not None
+            else torch.arange(n_frames, device=device, dtype=torch.float32).repeat_interleave(P)
+        )
         h_pos = torch.arange(H_p, device=device, dtype=torch.float32).repeat_interleave(W_p).repeat(n_frames)
         w_pos = torch.arange(W_p, device=device, dtype=torch.float32).repeat(H_p).repeat(n_frames)
 
@@ -335,16 +349,40 @@ class BaselineMRoPEGQA(nn.Module):
                 r_sum += n_mem_kv * r_mem
             for r_off, w_frames in enumerate(self.ruler_window_tuple):
                 kv_i = n_mem_kv + r_off
-                r_rul = min(1.0, float(w_frames) / max(1, n_frames))
-                out_rul = _gqa_frame_window_sdpa(
-                    q[:, kv_i * G : (kv_i + 1) * G],
-                    k[:, kv_i : kv_i + 1],
-                    v[:, kv_i : kv_i + 1],
-                    n_frames=n_frames,
-                    P=P,
-                    w_frames=w_frames,
-                    sink_frames=0,
-                )
+                if external_evict_mask is not None and external_evict_rulers:
+                    ev_r = external_evict_mask.to(device=device, dtype=torch.bool).clone()
+                    if n_frames > 0:
+                        ev_r[:, :P] = False
+                    tok_fid = torch.arange(n_frames, device=device, dtype=torch.long).repeat_interleave(P)
+                    idx_t = torch.arange(T, device=device, dtype=torch.long)
+                    base_causal = idx_t.unsqueeze(1) >= idx_t.unsqueeze(0)
+                    strictly_past = (tok_fid.unsqueeze(1) - tok_fid.unsqueeze(0)) > 0
+                    tp_b = t_pos if t_pos.ndim == 2 else t_pos.unsqueeze(0).expand(B, -1)
+                    in_win_r = (tp_b.unsqueeze(2) - tp_b.unsqueeze(1)) < float(w_frames)  # (B, T, T)
+                    allowed_r = (
+                        base_causal.view(1, 1, T, T)
+                        & in_win_r.unsqueeze(1)
+                        & (~(ev_r.view(B, 1, 1, T) & strictly_past.view(1, 1, T, T)))
+                    )
+                    out_rul = _gqa_sdpa(
+                        q[:, kv_i * G : (kv_i + 1) * G],
+                        k[:, kv_i : kv_i + 1],
+                        v[:, kv_i : kv_i + 1],
+                        is_causal=False,
+                        attn_mask=allowed_r.expand(B, G, T, T),
+                    )
+                    r_rul = min(float(1.0 - ev_r.float().mean().item()), float(w_frames) / max(1, n_frames))
+                else:
+                    r_rul = min(1.0, float(w_frames) / max(1, n_frames))
+                    out_rul = _gqa_frame_window_sdpa(
+                        q[:, kv_i * G : (kv_i + 1) * G],
+                        k[:, kv_i : kv_i + 1],
+                        v[:, kv_i : kv_i + 1],
+                        n_frames=n_frames,
+                        P=P,
+                        w_frames=w_frames,
+                        sink_frames=0,
+                    )
                 out_parts.append(out_rul)
                 r_sum += r_rul
             attn_out = torch.cat(out_parts, dim=1) if len(out_parts) > 1 else out_parts[0]
@@ -940,9 +978,11 @@ class VideoWMBlock(nn.Module):
             "wallclock_decay_jacobian_2tier_w4",
             "helical_nodecay_2tier_w4",
             "jacobian_nodecay_2tier_w4",
+            "event_evict_2ch_2tier_w4",
             "ema_fox_2tier_w4",
         ):
             is_v2_tnope = arm in ("naive_helical_v2", "jacobian_helical_v2", "jacobian_helical_v2_multiscale")
+            is_2ch_bias = arm == "event_evict_2ch_2tier_w4"
             use_mean = is_v2_tnope or arm in (
                 "naive_helical_mean_rot",
                 "helical_2tier_w4",
@@ -952,6 +992,7 @@ class VideoWMBlock(nn.Module):
                 "wallclock_decay_jacobian_2tier_w4",
                 "helical_nodecay_2tier_w4",
                 "jacobian_nodecay_2tier_w4",
+                "event_evict_2ch_2tier_w4",
                 "ema_fox_2tier_w4",
             )
             eff_pool = "mean" if use_mean else slot_pool_mode
@@ -963,6 +1004,7 @@ class VideoWMBlock(nn.Module):
                 "wallclock_decay_jacobian_2tier_w4",
                 "helical_nodecay_2tier_w4",
                 "jacobian_nodecay_2tier_w4",
+                "event_evict_2ch_2tier_w4",
                 "ema_fox_2tier_w4",
             )
             is_wc_coord = arm in (
@@ -974,12 +1016,16 @@ class VideoWMBlock(nn.Module):
                 "wallclock_jacobian_2tier_w4",
                 "helical_nodecay_2tier_w4",
                 "jacobian_nodecay_2tier_w4",
+                "event_evict_2ch_2tier_w4",
             )
             has_jac_bias = (
                 arm.startswith("jacobian_")
-                or arm in ("wallclock_jacobian_2tier_w4", "wallclock_decay_jacobian_2tier_w4")
+                or arm in ("wallclock_jacobian_2tier_w4", "wallclock_decay_jacobian_2tier_w4", "event_evict_2ch_2tier_w4")
             )
-            hel_sec = (6, 12, 12) if d_head == 64 else (22, 20, 20)
+            if is_2ch_bias:
+                hel_sec = (7, 12, 12) if d_head == 64 else (23, 20, 20)
+            else:
+                hel_sec = (6, 12, 12) if d_head == 64 else (22, 20, 20)
             self.attn = HelicalMRoPEGQA(
                 d_model=d_model,
                 n_heads=n_heads,
@@ -1006,6 +1052,7 @@ class VideoWMBlock(nn.Module):
                 mem_t_nope=(arm == "ema_fox_2tier_w4"),
                 wallclock_t_coord=is_wc_coord,
                 disable_dekker_decay=is_no_decay,
+                dekker_mode="key_bias_2ch" if is_2ch_bias else "dekker_4ch",
                 multiscale_jacobian_group=(n_kv_heads - 2) if arm.endswith("_multiscale") else None,
             )
         elif arm == "fox_dekker_2tier_w4":
@@ -1049,6 +1096,8 @@ class VideoWMBlock(nn.Module):
         evict_gate_threshold: Optional[float] = None,
         evict_protect_recent_frames: int = 0,
         external_evict_mask: Optional[torch.Tensor] = None,
+        external_t_pos: Optional[torch.Tensor] = None,
+        external_evict_rulers: bool = False,
     ) -> Tuple[torch.Tensor, Optional[Dict[str, torch.Tensor]]]:
         if isinstance(self.attn, HelicalMRoPEGQA):
             h, diag = self.attn(
@@ -1079,6 +1128,8 @@ class VideoWMBlock(nn.Module):
                 sliding_window_frames=sliding_window_frames,
                 sink_window_frames=sink_window_frames,
                 external_evict_mask=external_evict_mask,
+                external_t_pos=external_t_pos,
+                external_evict_rulers=external_evict_rulers,
             )
         else:
             h, diag = self.attn(
@@ -1119,6 +1170,7 @@ class VideoWorldModel(nn.Module):
         "wallclock_decay_jacobian_2tier_w4": 1568,
         "helical_nodecay_2tier_w4": 1568,
         "jacobian_nodecay_2tier_w4": 1568,
+        "event_evict_2ch_2tier_w4": 1568,
         "standard_mrope_2tier_w4": 1600,
         "fox_dekker_2tier_w4": 1616,
         "ema_fox_2tier_w4": 1568,
@@ -1145,6 +1197,7 @@ class VideoWorldModel(nn.Module):
         "wallclock_decay_jacobian_2tier_w4": 2016,
         "helical_nodecay_2tier_w4": 2016,
         "jacobian_nodecay_2tier_w4": 2016,
+        "event_evict_2ch_2tier_w4": 2016,
         "standard_mrope_2tier_w4": 2048,
         "fox_dekker_2tier_w4": 2064,
         "ema_fox_2tier_w4": 2016,
@@ -1171,6 +1224,7 @@ class VideoWorldModel(nn.Module):
         "wallclock_decay_jacobian_2tier_w4": 2784,
         "helical_nodecay_2tier_w4": 2784,
         "jacobian_nodecay_2tier_w4": 2784,
+        "event_evict_2ch_2tier_w4": 2784,
         "standard_mrope_2tier_w4": 2816,
         "fox_dekker_2tier_w4": 2832,
         "ema_fox_2tier_w4": 2784,
@@ -1337,6 +1391,8 @@ class VideoWorldModel(nn.Module):
         evict_protect_recent_frames: int = 0,
         action_cond: Optional[torch.Tensor] = None,
         external_evict_mask: Optional[torch.Tensor] = None,
+        external_t_pos: Optional[torch.Tensor] = None,
+        external_evict_rulers: bool = False,
     ) -> Tuple[torch.Tensor, Optional[List[Dict[str, torch.Tensor]]]]:
         ghw = grid_hw or self.grid_hw
         P = ghw[0] * ghw[1]
@@ -1364,6 +1420,8 @@ class VideoWorldModel(nn.Module):
                 evict_gate_threshold=evict_gate_threshold,
                 evict_protect_recent_frames=evict_protect_recent_frames,
                 external_evict_mask=external_evict_mask,
+                external_t_pos=external_t_pos,
+                external_evict_rulers=external_evict_rulers,
             )
             if diags is not None and d is not None:
                 diags.append(d)
@@ -1831,10 +1889,11 @@ class VideoWorldModel(nn.Module):
         D: int,
         device: torch.device,
         dtype: torch.dtype,
+        sentinel_idx: int = -3,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         """Allocate `(k_buf, v_buf)` pre-filled with finite Dekker `-2048.0` sentinel on every slot."""
         k_buf = torch.zeros((B, Hk, cap, D), device=device, dtype=dtype)
-        k_buf[..., -3] = -2048.0
+        k_buf[..., sentinel_idx] = -2048.0
         v_buf = torch.zeros((B, Hk, cap, D), device=device, dtype=dtype)
         return k_buf, v_buf
 
@@ -1845,6 +1904,7 @@ class VideoWorldModel(nn.Module):
         v_buf: torch.Tensor,
         need: int,
         dekker_sentinel: bool = False,
+        sentinel_idx: int = -3,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         cur_cap = int(k_buf.shape[2])
         if need <= cur_cap:
@@ -1852,7 +1912,7 @@ class VideoWorldModel(nn.Module):
         new_cap = max(need, int(cur_cap * 1.5) + 64)
         B, Hk, _, D = k_buf.shape
         if dekker_sentinel:
-            nk, nv = cls._alloc_dekker_kv(B, Hk, new_cap, D, k_buf.device, k_buf.dtype)
+            nk, nv = cls._alloc_dekker_kv(B, Hk, new_cap, D, k_buf.device, k_buf.dtype, sentinel_idx=sentinel_idx)
         else:
             nk = torch.empty((B, Hk, new_cap, D), device=k_buf.device, dtype=k_buf.dtype)
             nv = torch.empty((B, Hk, new_cap, D), device=v_buf.device, dtype=v_buf.dtype)
@@ -1902,10 +1962,11 @@ class VideoWorldModel(nn.Module):
         keep_cat = torch.cat(keep_q[:n_compact], dim=1)  # (B, n_tok) bool on GPU
 
         # Conservative upper bound on new max archive length (zero sync!)
+        sent_idx = int(mg.get("sentinel_idx", -3))
         upper_L_max = old_L_max + n_tok
         need_cap = upper_L_max + (int(w_prot) + 1) * P + 1  # +1 dedicated trash slot at index cap - 1
         if need_cap > cap:
-            k_buf, v_buf = cls._ensure_kv_cap(k_buf, v_buf, need_cap, dekker_sentinel=True)
+            k_buf, v_buf = cls._ensure_kv_cap(k_buf, v_buf, need_cap, dekker_sentinel=True, sentinel_idx=sent_idx)
             mg["k"] = k_buf
             mg["v"] = v_buf
             cap = int(k_buf.shape[2])
@@ -1927,7 +1988,7 @@ class VideoWorldModel(nn.Module):
         # Reset vacated range back to Dekker -2048.0 sentinel so all gaps [L_arch[b] : new_L_max] are masked free!
         vac_end = old_L_max + total_uncomp * P
         k_buf[:, :, old_L_max:vac_end, :] = 0.0
-        k_buf[:, :, old_L_max:vac_end, -3] = -2048.0
+        k_buf[:, :, old_L_max:vac_end, sent_idx] = -2048.0
         v_buf[:, :, old_L_max:vac_end, :] = 0.0
 
         # Branchless vectorized scatter across ALL (B, n_tok) with ZERO .item() syncs!
@@ -2204,12 +2265,16 @@ class VideoWorldModel(nn.Module):
                     else (pf + max(1, int(gen_frames_hint))) * P
                 ) + 1
                 mem_groups = []
+                sent_idx = int(attn.dekker_sentinel_idx)
                 for _ in range(n_mem_kv):
-                    k_init, v_init = self._alloc_dekker_kv(B, 1, init_mem_cap, attn.d_head, device, kv_dtype)
+                    k_init, v_init = self._alloc_dekker_kv(
+                        B, 1, init_mem_cap, attn.d_head, device, kv_dtype, sentinel_idx=sent_idx
+                    )
                     mem_groups.append(
                         {
                             "k": k_init,
                             "v": v_init,
+                            "sentinel_idx": sent_idx,
                             "L_arch_t": torch.zeros((B,), device=device, dtype=torch.long),
                             "L_max": 0,
                             "n_rec": 0,
@@ -2683,7 +2748,9 @@ class VideoWorldModel(nn.Module):
                         n_rec = int(mg["n_rec"])
                         need_cap = L_max + (n_rec + c_f) * P + 1
                         if need_cap > int(mg["k"].shape[2]):
-                            mg["k"], mg["v"] = self._ensure_kv_cap(mg["k"], mg["v"], need_cap, dekker_sentinel=True)
+                            mg["k"], mg["v"] = self._ensure_kv_cap(
+                                mg["k"], mg["v"], need_cap, dekker_sentinel=True, sentinel_idx=int(mg.get("sentinel_idx", -3))
+                            )
                         k_buf = mg["k"]
                         v_buf = mg["v"]
                         write_off = L_max + n_rec * P
@@ -3192,7 +3259,9 @@ class VideoWorldModel(nn.Module):
                     mg = st["mem_groups"][hk]
                     w_idx = int(mg["L_max"]) + int(mg["n_rec"]) * P + p
                     if w_idx + 2 > int(mg["k"].shape[2]):
-                        mg["k"], mg["v"] = self._ensure_kv_cap(mg["k"], mg["v"], w_idx + P + 2, dekker_sentinel=True)
+                        mg["k"], mg["v"] = self._ensure_kv_cap(
+                            mg["k"], mg["v"], w_idx + P + 2, dekker_sentinel=True, sentinel_idx=int(mg.get("sentinel_idx", -3))
+                        )
                     mg["k"][:, :, w_idx : w_idx + 1] = k_full[:, hk : hk + 1]
                     mg["v"][:, :, w_idx : w_idx + 1] = v_in[:, hk : hk + 1]
                     mg["cur_p"] = p + 1

@@ -85,6 +85,36 @@ def select_dedup_frame_indices(
     return kept
 
 
+def build_dedup_compressed_t_pos(
+    keep_indices: List[int],
+    n_frames: int,
+    patches_per_frame: int = 64,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Build exact causal `(evict_mask_flat, compressed_t_pos_flat)` for front-end frame dedup.
+
+    Under causal front-end frame deduplication, kept frames receive consecutive indices
+    `0, 1, 2, ...` (`t_pos[f] = sum_{tau < f} 1[tau in keep_indices]`), while each skipped frame
+    `f not in keep_indices` sits directly after the most recent kept frame (`t_pos[f] = c[f]`,
+    giving `Delta t = 1` without artificial wall-clock drift) and is marked evicted for all strictly
+    later frames (`evict_mask[f] = True`, frame 0 always kept).
+    """
+    keep_set = set(int(i) for i in keep_indices)
+    keep_set.add(0)
+    evict_f = torch.zeros((n_frames,), dtype=torch.bool)
+    t_pos_f = torch.zeros((n_frames,), dtype=torch.float32)
+    cur_kept = 0
+    for f in range(n_frames):
+        t_pos_f[f] = float(cur_kept)
+        if f in keep_set:
+            cur_kept += 1
+        else:
+            evict_f[f] = True
+    return (
+        evict_f.repeat_interleave(patches_per_frame),
+        t_pos_f.repeat_interleave(patches_per_frame),
+    )
+
+
 def compute_flow_trajectory_metrics(
     flow_pred: torch.Tensor,
     flow_gt: torch.Tensor,

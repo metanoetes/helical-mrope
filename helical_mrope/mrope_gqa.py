@@ -180,6 +180,13 @@ DEKKER_CONSTANTS: Dict[int, Tuple[float, float, float]] = {
     64: (181.0 / 64.0, 8.0 / (181.0 / 64.0), math.sqrt(64.0 / 60.0)),
 }
 
+# Decay-free (lambda=0) 2-channel key-only bias layout (reclaims 1 full temporal RoPE plane!)
+DEKKER_2CH_CONSTANTS: Dict[int, Tuple[float, float, float]] = {
+    # d_head: (s_bf16, z_scale = sqrt(d_head)/s_bf16, q_scale = sqrt(d_head / (d_head - 2)))
+    128: (4.0, math.sqrt(128.0) / 4.0, math.sqrt(128.0 / 126.0)),
+    64: (181.0 / 64.0, 8.0 / (181.0 / 64.0), math.sqrt(64.0 / 62.0)),
+}
+
 
 def _gqa_sdpa(
     q: torch.Tensor,
@@ -481,11 +488,16 @@ class HelicalMRoPEGQA(nn.Module):
         mem_t_nope: bool = False,
         wallclock_t_coord: bool = False,
         disable_dekker_decay: bool = False,
+        dekker_mode: str = "dekker_4ch",
         multiscale_jacobian_group: Optional[int] = None,
     ) -> None:
         super().__init__()
         if d_head not in DEKKER_CONSTANTS:
             raise ValueError(f"d_head must be in {tuple(DEKKER_CONSTANTS)}, got {d_head}")
+        if dekker_mode not in ("dekker_4ch", "key_bias_2ch"):
+            raise ValueError(f"dekker_mode must be 'dekker_4ch' or 'key_bias_2ch', got {dekker_mode!r}")
+        if dekker_mode == "key_bias_2ch" and not disable_dekker_decay:
+            raise ValueError("dekker_mode='key_bias_2ch' requires disable_dekker_decay=True (lambda=0)")
         if n_heads % n_kv_heads != 0:
             raise ValueError(f"n_heads ({n_heads}) must be divisible by n_kv_heads ({n_kv_heads})")
         if value_mode not in ("tslice", "none", "full"):
@@ -502,7 +514,10 @@ class HelicalMRoPEGQA(nn.Module):
         self.n_kv_heads = n_kv_heads
         self.gqa_groups = n_heads // n_kv_heads
         self.d_head = d_head
-        self.d_qk_content = d_head - 4
+        self.dekker_mode = dekker_mode
+        self.dekker_channels = 2 if dekker_mode == "key_bias_2ch" else 4
+        self.dekker_sentinel_idx = -2 if self.dekker_channels == 2 else -3
+        self.d_qk_content = d_head - self.dekker_channels
         self.n_pairs_content = self.d_qk_content // 2
         self.d_gate = d_gate
         self.coarse_grid = coarse_grid
@@ -538,14 +553,18 @@ class HelicalMRoPEGQA(nn.Module):
             self.multiscale_jacobian_group = None
 
         if mrope_section is None:
-            mrope_section = (14, 24, 24) if d_head == 128 else (6, 12, 12)
+            if self.dekker_channels == 2:
+                mrope_section = (15, 24, 24) if d_head == 128 else (7, 12, 12)
+            else:
+                mrope_section = (14, 24, 24) if d_head == 128 else (6, 12, 12)
         if sum(mrope_section) != self.n_pairs_content:
             raise ValueError(
-                f"sum(mrope_section)={sum(mrope_section)} must equal (d_head-4)//2={self.n_pairs_content}"
+                f"sum(mrope_section)={sum(mrope_section)} must equal (d_head-{self.dekker_channels})//2={self.n_pairs_content}"
             )
         self.mrope_section = mrope_section
 
-        self.s_bf16, self.z_scale, self.q_scale = DEKKER_CONSTANTS[d_head]
+        consts = DEKKER_2CH_CONSTANTS if self.dekker_channels == 2 else DEKKER_CONSTANTS
+        self.s_bf16, self.z_scale, self.q_scale = consts[d_head]
 
         # Single fused W_qkvu projection (0 dead weights: Q=d_head-4, K=d_head-4, V=d_head, U=d_gate)
         self.q_dim = n_heads * self.d_qk_content
@@ -979,38 +998,60 @@ class HelicalMRoPEGQA(nn.Module):
                 q_rot[:, : self.n_zero_floor_groups * G, :, :].float() * mscale
             ).to(dtype)
 
-        # 14-bit Dekker double-bf16 helical coordinate split on channels [d_head-4 : d_head]:
-        #   q: [-zq_hi, s, -zq_lo, s]  where zq = (lam * (C_m - anchor)) * z_scale
-        #   k: [s, zk_hi, s, zk_lo]    where zk = (lam * (C_n - anchor) + b_n) * z_scale
-        # Exact dot product / sqrt(D) = -lam * (C_m - C_n) + b_n with ZERO extra channels or FLOPs!
-        lam = self.get_lambdas().view(1, Hk, 1)
-        c_shifted = clock_kv if z_anchor is None else (clock_kv - z_anchor.view(B, Hk, 1))
-        zq_full = (lam * c_shifted) * self.z_scale  # (B, Hk, T) fp32
-        if key_jacobian_bias is not None:
-            zk_full = (lam * c_shifted + key_jacobian_bias.float()) * self.z_scale
+        if self.dekker_channels == 2:
+            # Decay-free (lambda=0) 2-channel 14-bit Dekker key-only bias on channels [d_head-2 : d_head]:
+            #   q: [s, s],   k: [bk_hi, bk_lo]  where bk = b_n * z_scale
+            # Exact dot product / sqrt(D) = b_n with ZERO dead query channels (+1 temporal RoPE plane reclaimed!)
+            if key_jacobian_bias is not None:
+                bk_full = key_jacobian_bias.float() * self.z_scale
+            else:
+                bk_full = torch.zeros_like(clock_kv)
+            if dtype == torch.bfloat16:
+                bk_det = bk_full.detach()
+                bk_hi_val = bk_det.to(torch.bfloat16)
+                bk_lo = (bk_det - bk_hi_val.float()).to(torch.bfloat16)
+                bk_hi = (bk_hi_val.float() + (bk_full - bk_det)).to(torch.bfloat16)
+            else:
+                bk_hi = bk_full.to(dtype)
+                bk_lo = (bk_full.detach() - bk_hi.detach().float()).to(dtype)
+            s_const = torch.full_like(bk_hi, self.s_bf16)
+            k_dek = torch.stack([bk_hi, bk_lo], dim=-1)  # (B, Hk, T, 2)
+            q_dek = torch.stack([s_const, s_const], dim=-1).unsqueeze(2).expand(B, Hk, G, T, 2).reshape(
+                B, self.n_heads, T, 2
+            )
         else:
-            zk_full = zq_full
+            # 14-bit Dekker double-bf16 helical coordinate split on channels [d_head-4 : d_head]:
+            #   q: [-zq_hi, s, -zq_lo, s]  where zq = (lam * (C_m - anchor)) * z_scale
+            #   k: [s, zk_hi, s, zk_lo]    where zk = (lam * (C_n - anchor) + b_n) * z_scale
+            # Exact dot product / sqrt(D) = -lam * (C_m - C_n) + b_n with ZERO extra channels or FLOPs!
+            lam = self.get_lambdas().view(1, Hk, 1)
+            c_shifted = clock_kv if z_anchor is None else (clock_kv - z_anchor.view(B, Hk, 1))
+            zq_full = (lam * c_shifted) * self.z_scale  # (B, Hk, T) fp32
+            if key_jacobian_bias is not None:
+                zk_full = (lam * c_shifted + key_jacobian_bias.float()) * self.z_scale
+            else:
+                zk_full = zq_full
 
-        if dtype == torch.bfloat16:
-            zq_det = zq_full.detach()
-            zq_hi_val = zq_det.to(torch.bfloat16)
-            zq_lo = (zq_det - zq_hi_val.float()).to(torch.bfloat16)
-            zq_hi = (zq_hi_val.float() + (zq_full - zq_det)).to(torch.bfloat16)
+            if dtype == torch.bfloat16:
+                zq_det = zq_full.detach()
+                zq_hi_val = zq_det.to(torch.bfloat16)
+                zq_lo = (zq_det - zq_hi_val.float()).to(torch.bfloat16)
+                zq_hi = (zq_hi_val.float() + (zq_full - zq_det)).to(torch.bfloat16)
 
-            zk_det = zk_full.detach()
-            zk_hi_val = zk_det.to(torch.bfloat16)
-            zk_lo = (zk_det - zk_hi_val.float()).to(torch.bfloat16)
-            zk_hi = (zk_hi_val.float() + (zk_full - zk_det)).to(torch.bfloat16)
-        else:
-            zq_hi = zq_full.to(dtype)
-            zq_lo = (zq_full.detach() - zq_hi.detach().float()).to(dtype)
-            zk_hi = zk_full.to(dtype)
-            zk_lo = (zk_full.detach() - zk_hi.detach().float()).to(dtype)
+                zk_det = zk_full.detach()
+                zk_hi_val = zk_det.to(torch.bfloat16)
+                zk_lo = (zk_det - zk_hi_val.float()).to(torch.bfloat16)
+                zk_hi = (zk_hi_val.float() + (zk_full - zk_det)).to(torch.bfloat16)
+            else:
+                zq_hi = zq_full.to(dtype)
+                zq_lo = (zq_full.detach() - zq_hi.detach().float()).to(dtype)
+                zk_hi = zk_full.to(dtype)
+                zk_lo = (zk_full.detach() - zk_hi.detach().float()).to(dtype)
 
-        s_const = torch.full_like(zq_hi, self.s_bf16)
-        k_dek = torch.stack([s_const, zk_hi, s_const, zk_lo], dim=-1)  # (B, Hk, T, 4)
-        q_dek_kv = torch.stack([-zq_hi, s_const, -zq_lo, s_const], dim=-1)  # (B, Hk, T, 4)
-        q_dek = q_dek_kv.unsqueeze(2).expand(B, Hk, G, T, 4).reshape(B, self.n_heads, T, 4)
+            s_const = torch.full_like(zq_hi, self.s_bf16)
+            k_dek = torch.stack([s_const, zk_hi, s_const, zk_lo], dim=-1)  # (B, Hk, T, 4)
+            q_dek_kv = torch.stack([-zq_hi, s_const, -zq_lo, s_const], dim=-1)  # (B, Hk, T, 4)
+            q_dek = q_dek_kv.unsqueeze(2).expand(B, Hk, G, T, 4).reshape(B, self.n_heads, T, 4)
 
         q_full = torch.cat([q_rot, q_dek], dim=-1)  # (B, H_q, T, d_head)
         k_full = torch.cat([k_rot, k_dek], dim=-1)  # (B, H_kv, T, d_head)

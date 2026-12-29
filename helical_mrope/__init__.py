@@ -12,6 +12,7 @@ from .layers import (
 )
 from .models import ToyMultimodalTransformer
 from .mrope_gqa import (
+    DEKKER_2CH_CONSTANTS,
     DEKKER_CONSTANTS,
     HelicalMRoPECache,
     HelicalMRoPEGQA,
@@ -48,6 +49,7 @@ __all__ = [
     "BANDPASS_VOCAB",
     "BaselineMRoPEGQA",
     "CausalMultimodalAttentionArm",
+    "DEKKER_2CH_CONSTANTS",
     "DEKKER_CONSTANTS",
     "GRID_H",
     "GRID_W",
