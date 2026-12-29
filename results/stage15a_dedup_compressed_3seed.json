@@ -1,0 +1,628 @@
+{
+  "seeds": [
+    42,
+    101,
+    202
+  ],
+  "dense_mrope_144f_n16": {
+    "f144_ov_mean": 1.175,
+    "distant_only_mean": 4.2855
+  },
+  "configs_mean": {
+    "exact_frame_skip": {
+      "kept_frames_pct": 99.35,
+      "uncompressed_t_pos": {
+        "live_kv_pct": 50.72,
+        "f144_ov": 1.1747,
+        "distant_only_reexp": 4.285
+      },
+      "compressed_t_pos_archive_evict": {
+        "live_kv_pct": 50.72,
+        "f144_ov": 1.1745,
+        "distant_only_reexp": 4.285
+      },
+      "compressed_t_pos_full_stream": {
+        "live_kv_pct": 50.72,
+        "f144_ov": 1.1744,
+        "distant_only_reexp": 4.2846
+      }
+    },
+    "percept_l1_0p015": {
+      "kept_frames_pct": 91.71,
+      "uncompressed_t_pos": {
+        "live_kv_pct": 46.9,
+        "f144_ov": 1.1734,
+        "distant_only_reexp": 4.2758
+      },
+      "compressed_t_pos_archive_evict": {
+        "live_kv_pct": 46.9,
+        "f144_ov": 1.1736,
+        "distant_only_reexp": 4.2982
+      },
+      "compressed_t_pos_full_stream": {
+        "live_kv_pct": 46.9,
+        "f144_ov": 1.1733,
+        "distant_only_reexp": 4.2763
+      }
+    },
+    "percept_l1_0p025": {
+      "kept_frames_pct": 77.34,
+      "uncompressed_t_pos": {
+        "live_kv_pct": 39.71,
+        "f144_ov": 1.1814,
+        "distant_only_reexp": 4.2586
+      },
+      "compressed_t_pos_archive_evict": {
+        "live_kv_pct": 39.71,
+        "f144_ov": 1.179,
+        "distant_only_reexp": 4.2973
+      },
+      "compressed_t_pos_full_stream": {
+        "live_kv_pct": 39.71,
+        "f144_ov": 1.2099,
+        "distant_only_reexp": 4.2444
+      }
+    },
+    "percept_l1_0p040": {
+      "kept_frames_pct": 48.0,
+      "uncompressed_t_pos": {
+        "live_kv_pct": 25.04,
+        "f144_ov": 1.2098,
+        "distant_only_reexp": 4.2443
+      },
+      "compressed_t_pos_archive_evict": {
+        "live_kv_pct": 25.04,
+        "f144_ov": 1.2079,
+        "distant_only_reexp": 4.3038
+      },
+      "compressed_t_pos_full_stream": {
+        "live_kv_pct": 25.04,
+        "f144_ov": 1.4706,
+        "distant_only_reexp": 4.1281
+      }
+    },
+    "percept_dino_cos_0p015": {
+      "kept_frames_pct": 98.0,
+      "uncompressed_t_pos": {
+        "live_kv_pct": 50.04,
+        "f144_ov": 1.1741,
+        "distant_only_reexp": 4.2821
+      },
+      "compressed_t_pos_archive_evict": {
+        "live_kv_pct": 50.04,
+        "f144_ov": 1.1734,
+        "distant_only_reexp": 4.2867
+      },
+      "compressed_t_pos_full_stream": {
+        "live_kv_pct": 50.04,
+        "f144_ov": 1.1731,
+        "distant_only_reexp": 4.2837
+      }
+    },
+    "percept_dino_cos_0p035": {
+      "kept_frames_pct": 95.05,
+      "uncompressed_t_pos": {
+        "live_kv_pct": 48.57,
+        "f144_ov": 1.1733,
+        "distant_only_reexp": 4.2788
+      },
+      "compressed_t_pos_archive_evict": {
+        "live_kv_pct": 48.57,
+        "f144_ov": 1.1728,
+        "distant_only_reexp": 4.296
+      },
+      "compressed_t_pos_full_stream": {
+        "live_kv_pct": 48.57,
+        "f144_ov": 1.1719,
+        "distant_only_reexp": 4.2831
+      }
+    },
+    "vq_frac_0p20": {
+      "kept_frames_pct": 61.41,
+      "uncompressed_t_pos": {
+        "live_kv_pct": 31.75,
+        "f144_ov": 1.187,
+        "distant_only_reexp": 4.2259
+      },
+      "compressed_t_pos_archive_evict": {
+        "live_kv_pct": 31.75,
+        "f144_ov": 1.1845,
+        "distant_only_reexp": 4.277
+      },
+      "compressed_t_pos_full_stream": {
+        "live_kv_pct": 31.75,
+        "f144_ov": 1.249,
+        "distant_only_reexp": 4.1642
+      }
+    },
+    "vq_frac_0p45": {
+      "kept_frames_pct": 22.83,
+      "uncompressed_t_pos": {
+        "live_kv_pct": 12.46,
+        "f144_ov": 1.229,
+        "distant_only_reexp": 4.2316
+      },
+      "compressed_t_pos_archive_evict": {
+        "live_kv_pct": 12.46,
+        "f144_ov": 1.2307,
+        "distant_only_reexp": 4.306
+      },
+      "compressed_t_pos_full_stream": {
+        "live_kv_pct": 12.46,
+        "f144_ov": 1.7355,
+        "distant_only_reexp": 3.9286
+      }
+    }
+  },
+  "per_seed": [
+    {
+      "seed": 42,
+      "dense_mrope_144f_n16": {
+        "live_kv_pct": 51.04,
+        "f144_ov": 1.1637,
+        "distant_only_reexp": 4.2661
+      },
+      "configs": {
+        "exact_frame_skip": {
+          "kept_frames_pct": 99.35,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 50.72,
+            "f144_ov": 1.1634,
+            "distant_only_reexp": 4.265
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 50.72,
+            "f144_ov": 1.1633,
+            "distant_only_reexp": 4.2657
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 50.72,
+            "f144_ov": 1.1631,
+            "distant_only_reexp": 4.2643
+          }
+        },
+        "percept_l1_0p015": {
+          "kept_frames_pct": 91.71,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 46.9,
+            "f144_ov": 1.1615,
+            "distant_only_reexp": 4.2593
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 46.9,
+            "f144_ov": 1.1633,
+            "distant_only_reexp": 4.2882
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 46.9,
+            "f144_ov": 1.1615,
+            "distant_only_reexp": 4.259
+          }
+        },
+        "percept_l1_0p025": {
+          "kept_frames_pct": 77.34,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 39.71,
+            "f144_ov": 1.1625,
+            "distant_only_reexp": 4.2457
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 39.71,
+            "f144_ov": 1.1691,
+            "distant_only_reexp": 4.2951
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 39.71,
+            "f144_ov": 1.1978,
+            "distant_only_reexp": 4.2306
+          }
+        },
+        "percept_l1_0p040": {
+          "kept_frames_pct": 48.0,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 25.04,
+            "f144_ov": 1.1742,
+            "distant_only_reexp": 4.2436
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 25.04,
+            "f144_ov": 1.1996,
+            "distant_only_reexp": 4.3332
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 25.04,
+            "f144_ov": 1.46,
+            "distant_only_reexp": 4.1254
+          }
+        },
+        "percept_dino_cos_0p015": {
+          "kept_frames_pct": 98.0,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 50.04,
+            "f144_ov": 1.1629,
+            "distant_only_reexp": 4.2623
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 50.04,
+            "f144_ov": 1.1627,
+            "distant_only_reexp": 4.2688
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 50.04,
+            "f144_ov": 1.1619,
+            "distant_only_reexp": 4.2628
+          }
+        },
+        "percept_dino_cos_0p035": {
+          "kept_frames_pct": 95.05,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 48.57,
+            "f144_ov": 1.1623,
+            "distant_only_reexp": 4.2604
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 48.57,
+            "f144_ov": 1.1622,
+            "distant_only_reexp": 4.2816
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 48.57,
+            "f144_ov": 1.1605,
+            "distant_only_reexp": 4.2648
+          }
+        },
+        "vq_frac_0p20": {
+          "kept_frames_pct": 61.41,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 31.75,
+            "f144_ov": 1.1635,
+            "distant_only_reexp": 4.2219
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 31.75,
+            "f144_ov": 1.176,
+            "distant_only_reexp": 4.2982
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 31.75,
+            "f144_ov": 1.2373,
+            "distant_only_reexp": 4.1625
+          }
+        },
+        "vq_frac_0p45": {
+          "kept_frames_pct": 22.83,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 12.46,
+            "f144_ov": 1.1839,
+            "distant_only_reexp": 4.2377
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 12.46,
+            "f144_ov": 1.2252,
+            "distant_only_reexp": 4.3539
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 12.46,
+            "f144_ov": 1.729,
+            "distant_only_reexp": 3.8993
+          }
+        }
+      },
+      "elapsed_s": 55.7,
+      "est_cost_usd": 0.0666
+    },
+    {
+      "seed": 101,
+      "dense_mrope_144f_n16": {
+        "live_kv_pct": 51.04,
+        "f144_ov": 1.1753,
+        "distant_only_reexp": 4.2256
+      },
+      "configs": {
+        "exact_frame_skip": {
+          "kept_frames_pct": 99.35,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 50.72,
+            "f144_ov": 1.1751,
+            "distant_only_reexp": 4.2259
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 50.72,
+            "f144_ov": 1.1747,
+            "distant_only_reexp": 4.2256
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 50.72,
+            "f144_ov": 1.1747,
+            "distant_only_reexp": 4.2264
+          }
+        },
+        "percept_l1_0p015": {
+          "kept_frames_pct": 91.71,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 46.9,
+            "f144_ov": 1.1754,
+            "distant_only_reexp": 4.2208
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 46.9,
+            "f144_ov": 1.1722,
+            "distant_only_reexp": 4.2245
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 46.9,
+            "f144_ov": 1.1744,
+            "distant_only_reexp": 4.2144
+          }
+        },
+        "percept_l1_0p025": {
+          "kept_frames_pct": 77.34,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 39.71,
+            "f144_ov": 1.1958,
+            "distant_only_reexp": 4.2165
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 39.71,
+            "f144_ov": 1.1747,
+            "distant_only_reexp": 4.2293
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 39.71,
+            "f144_ov": 1.2119,
+            "distant_only_reexp": 4.1987
+          }
+        },
+        "percept_l1_0p040": {
+          "kept_frames_pct": 48.0,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 25.04,
+            "f144_ov": 1.2536,
+            "distant_only_reexp": 4.2227
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 25.04,
+            "f144_ov": 1.1966,
+            "distant_only_reexp": 4.2212
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 25.04,
+            "f144_ov": 1.475,
+            "distant_only_reexp": 4.1019
+          }
+        },
+        "percept_dino_cos_0p015": {
+          "kept_frames_pct": 98.0,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 50.04,
+            "f144_ov": 1.1745,
+            "distant_only_reexp": 4.2241
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 50.04,
+            "f144_ov": 1.1732,
+            "distant_only_reexp": 4.2218
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 50.04,
+            "f144_ov": 1.1735,
+            "distant_only_reexp": 4.2234
+          }
+        },
+        "percept_dino_cos_0p035": {
+          "kept_frames_pct": 95.05,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 48.57,
+            "f144_ov": 1.1738,
+            "distant_only_reexp": 4.2225
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 48.57,
+            "f144_ov": 1.1722,
+            "distant_only_reexp": 4.2263
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 48.57,
+            "f144_ov": 1.1727,
+            "distant_only_reexp": 4.2203
+          }
+        },
+        "vq_frac_0p20": {
+          "kept_frames_pct": 61.41,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 31.75,
+            "f144_ov": 1.2115,
+            "distant_only_reexp": 4.1902
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 31.75,
+            "f144_ov": 1.1785,
+            "distant_only_reexp": 4.2055
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 31.75,
+            "f144_ov": 1.2519,
+            "distant_only_reexp": 4.1296
+          }
+        },
+        "vq_frac_0p45": {
+          "kept_frames_pct": 22.83,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 12.46,
+            "f144_ov": 1.2918,
+            "distant_only_reexp": 4.2073
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 12.46,
+            "f144_ov": 1.2112,
+            "distant_only_reexp": 4.1813
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 12.46,
+            "f144_ov": 1.7343,
+            "distant_only_reexp": 3.9338
+          }
+        }
+      },
+      "elapsed_s": 57.9,
+      "est_cost_usd": 0.0692
+    },
+    {
+      "seed": 202,
+      "dense_mrope_144f_n16": {
+        "live_kv_pct": 51.04,
+        "f144_ov": 1.1859,
+        "distant_only_reexp": 4.3649
+      },
+      "configs": {
+        "exact_frame_skip": {
+          "kept_frames_pct": 99.35,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 50.72,
+            "f144_ov": 1.1856,
+            "distant_only_reexp": 4.364
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 50.72,
+            "f144_ov": 1.1855,
+            "distant_only_reexp": 4.3637
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 50.72,
+            "f144_ov": 1.1853,
+            "distant_only_reexp": 4.3632
+          }
+        },
+        "percept_l1_0p015": {
+          "kept_frames_pct": 91.71,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 46.9,
+            "f144_ov": 1.1834,
+            "distant_only_reexp": 4.3473
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 46.9,
+            "f144_ov": 1.1854,
+            "distant_only_reexp": 4.3819
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 46.9,
+            "f144_ov": 1.1841,
+            "distant_only_reexp": 4.3554
+          }
+        },
+        "percept_l1_0p025": {
+          "kept_frames_pct": 77.34,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 39.71,
+            "f144_ov": 1.186,
+            "distant_only_reexp": 4.3135
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 39.71,
+            "f144_ov": 1.1932,
+            "distant_only_reexp": 4.3676
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 39.71,
+            "f144_ov": 1.2199,
+            "distant_only_reexp": 4.3039
+          }
+        },
+        "percept_l1_0p040": {
+          "kept_frames_pct": 48.0,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 25.04,
+            "f144_ov": 1.2016,
+            "distant_only_reexp": 4.2667
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 25.04,
+            "f144_ov": 1.2274,
+            "distant_only_reexp": 4.357
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 25.04,
+            "f144_ov": 1.4767,
+            "distant_only_reexp": 4.1571
+          }
+        },
+        "percept_dino_cos_0p015": {
+          "kept_frames_pct": 98.0,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 50.04,
+            "f144_ov": 1.1848,
+            "distant_only_reexp": 4.36
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 50.04,
+            "f144_ov": 1.1843,
+            "distant_only_reexp": 4.3694
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 50.04,
+            "f144_ov": 1.1838,
+            "distant_only_reexp": 4.3649
+          }
+        },
+        "percept_dino_cos_0p035": {
+          "kept_frames_pct": 95.05,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 48.57,
+            "f144_ov": 1.1839,
+            "distant_only_reexp": 4.3534
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 48.57,
+            "f144_ov": 1.1841,
+            "distant_only_reexp": 4.38
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 48.57,
+            "f144_ov": 1.1825,
+            "distant_only_reexp": 4.3641
+          }
+        },
+        "vq_frac_0p20": {
+          "kept_frames_pct": 61.41,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 31.75,
+            "f144_ov": 1.1859,
+            "distant_only_reexp": 4.2657
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 31.75,
+            "f144_ov": 1.199,
+            "distant_only_reexp": 4.3272
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 31.75,
+            "f144_ov": 1.2579,
+            "distant_only_reexp": 4.2005
+          }
+        },
+        "vq_frac_0p45": {
+          "kept_frames_pct": 22.83,
+          "uncompressed_t_pos": {
+            "live_kv_pct": 12.46,
+            "f144_ov": 1.2114,
+            "distant_only_reexp": 4.2499
+          },
+          "compressed_t_pos_archive_evict": {
+            "live_kv_pct": 12.46,
+            "f144_ov": 1.2558,
+            "distant_only_reexp": 4.3829
+          },
+          "compressed_t_pos_full_stream": {
+            "live_kv_pct": 12.46,
+            "f144_ov": 1.7432,
+            "distant_only_reexp": 3.9528
+          }
+        }
+      },
+      "elapsed_s": 57.9,
+      "est_cost_usd": 0.0691
+    }
+  ],
+  "total_est_cost_usd": 0.2049
+}

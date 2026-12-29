@@ -941,17 +941,19 @@ def train_and_eval_v2_seed(seed: int, steps: int = 3000) -> Dict[str, Any]:
     elapsed = time.time() - t0
     arm_out["elapsed_s"] = round(elapsed, 1)
     arm_out["est_cost_usd"] = round((elapsed / 3600.0) * H100_RATE_PER_HR, 4)
+    eval_cache.write_text(json.dumps(arm_out, indent=2) + "\n")
+    vol.commit()
     tf = arm_out["tf_dense"]
     print(
         f"  [15B DONE {arm} s{seed}] ID={tf['id24_ov']:.4f} 144f={tf['f144_ov']:.4f} Dist={tf['distant_only_reexp']:.4f} | "
         f"Swap128={arm_out['swap128_dense']['delta_swap_mean']:+.4f} (ev={arm_out['swap128_evict_tau005']['delta_swap_mean']:+.4f}) | "
-        f"KL(0005)={arm_out['tf_144f_evict_tau0005']['kl']:.5f} a_med={arm_out['alpha_fullgrid_144f_tau0005']['alpha_median']:.5f} | "
-        f"P64_FVD={arm_out['exact_pause64_dense']['fvd_i3d']:.1f} cos={arm_out['exact_pause64_dense']['raft_flow']['dir_cos']:+.3f} | "
-        f"NatP_FVD={arm_out['natural_pause_dense']['fvd_i3d']:.1f}",
+        f"KL(0005)={arm_out['tf_144f_evict_tau0005']['kl']:.5f} a_p50={arm_out['alpha_fullgrid_144f_tau0005']['alpha_p50']:.5f} "
+        f"a_p95={arm_out['alpha_fullgrid_144f_tau0005']['alpha_p95']:.5f} | "
+        f"P64_R2={arm_out['exact_pause64_dense']['fvd_r2plus1d18']:.1f} frz={arm_out['exact_pause64_dense']['exact_freeze_cnt']} | "
+        f"NatP_R2={arm_out['natural_pause_dense']['fvd_r2plus1d18']:.1f} (ev={arm_out['natural_pause_evict_tau005']['fvd_r2plus1d18']:.1f}) | "
+        f"Stat={arm_out['static_neg_ctrl_dense']['mean_same_frac']*100:.1f}%",
         flush=True,
     )
-    eval_cache.write_text(json.dumps(arm_out, indent=2) + "\n")
-    vol.commit()
     return arm_out
 
 
@@ -1024,43 +1026,54 @@ def main(part: str = "all", seeds: str = "42,101,202", steps: int = 3000) -> Non
             "tf_144f_evict_tau005": {
                 k: _m(lambda r, k_=k: r["tf_144f_evict_tau005"][k_]) for k in ("ov", "ret", "distant_only_reexp", "kl")
             },
-            "alpha_fullgrid_144f_tau0005_median": _m(lambda r: r["alpha_fullgrid_144f_tau0005"]["alpha_median"]),
+            "alpha_fullgrid_144f_tau0005_p50": _m(lambda r: r["alpha_fullgrid_144f_tau0005"]["alpha_p50"]),
             "alpha_fullgrid_144f_tau0005_p95": _m(lambda r: r["alpha_fullgrid_144f_tau0005"]["alpha_p95"]),
             "exact_pause64_dense": {
+                "fvd_r2plus1d18": round(float(np.mean([r["exact_pause64_dense"]["fvd_r2plus1d18"] for r in per_seed_v2])), 2),
                 "fvd_i3d": round(float(np.mean([r["exact_pause64_dense"]["fvd_i3d"] for r in per_seed_v2])), 2),
                 "psnr": round(float(np.mean([r["exact_pause64_dense"]["psnr"] for r in per_seed_v2])), 3),
                 "dir_cos": _m(lambda r: r["exact_pause64_dense"]["raft_flow"]["dir_cos"]),
+                "dir_acc_60deg": _m(lambda r: r["exact_pause64_dense"]["raft_flow"]["dir_acc_60deg"]),
                 "epe_motion": _m(lambda r: r["exact_pause64_dense"]["raft_flow"]["epe_motion"]),
                 "exact_freeze_cnt_sum": int(sum(r["exact_pause64_dense"]["exact_freeze_cnt"] for r in per_seed_v2)),
             },
             "jittered_pause64_dense": {
+                "fvd_r2plus1d18": round(float(np.mean([r["jittered_pause64_dense"]["fvd_r2plus1d18"] for r in per_seed_v2])), 2),
                 "fvd_i3d": round(float(np.mean([r["jittered_pause64_dense"]["fvd_i3d"] for r in per_seed_v2])), 2),
                 "psnr": round(float(np.mean([r["jittered_pause64_dense"]["psnr"] for r in per_seed_v2])), 3),
                 "dir_cos": _m(lambda r: r["jittered_pause64_dense"]["raft_flow"]["dir_cos"]),
                 "epe_motion": _m(lambda r: r["jittered_pause64_dense"]["raft_flow"]["epe_motion"]),
+                "mag_ratio": _m(lambda r: r["jittered_pause64_dense"]["raft_flow"]["mag_ratio"]),
                 "exact_freeze_cnt_sum": int(sum(r["jittered_pause64_dense"]["exact_freeze_cnt"] for r in per_seed_v2)),
             },
             "natural_pause_dense": {
+                "fvd_r2plus1d18": round(float(np.mean([r["natural_pause_dense"]["fvd_r2plus1d18"] for r in per_seed_v2])), 2),
                 "fvd_i3d": round(float(np.mean([r["natural_pause_dense"]["fvd_i3d"] for r in per_seed_v2])), 2),
                 "psnr": round(float(np.mean([r["natural_pause_dense"]["psnr"] for r in per_seed_v2])), 3),
                 "dir_cos": _m(lambda r: r["natural_pause_dense"]["raft_flow"]["dir_cos"]),
                 "epe_motion": _m(lambda r: r["natural_pause_dense"]["raft_flow"]["epe_motion"]),
             },
             "exact_pause64_evict_tau005": {
+                "fvd_r2plus1d18": round(float(np.mean([r["exact_pause64_evict_tau005"]["fvd_r2plus1d18"] for r in per_seed_v2])), 2),
                 "fvd_i3d": round(float(np.mean([r["exact_pause64_evict_tau005"]["fvd_i3d"] for r in per_seed_v2])), 2),
                 "dir_cos": _m(lambda r: r["exact_pause64_evict_tau005"]["raft_flow"]["dir_cos"]),
                 "kv_ret_pct": round(100.0 * float(np.mean([r["exact_pause64_evict_tau005"]["kv_retention_frac"] for r in per_seed_v2])), 2),
             },
             "jittered_pause64_evict_tau005": {
+                "fvd_r2plus1d18": round(float(np.mean([r["jittered_pause64_evict_tau005"]["fvd_r2plus1d18"] for r in per_seed_v2])), 2),
                 "fvd_i3d": round(float(np.mean([r["jittered_pause64_evict_tau005"]["fvd_i3d"] for r in per_seed_v2])), 2),
                 "dir_cos": _m(lambda r: r["jittered_pause64_evict_tau005"]["raft_flow"]["dir_cos"]),
                 "kv_ret_pct": round(100.0 * float(np.mean([r["jittered_pause64_evict_tau005"]["kv_retention_frac"] for r in per_seed_v2])), 2),
             },
             "natural_pause_evict_tau005": {
+                "fvd_r2plus1d18": round(float(np.mean([r["natural_pause_evict_tau005"]["fvd_r2plus1d18"] for r in per_seed_v2])), 2),
                 "fvd_i3d": round(float(np.mean([r["natural_pause_evict_tau005"]["fvd_i3d"] for r in per_seed_v2])), 2),
+                "psnr": round(float(np.mean([r["natural_pause_evict_tau005"]["psnr"] for r in per_seed_v2])), 3),
                 "dir_cos": _m(lambda r: r["natural_pause_evict_tau005"]["raft_flow"]["dir_cos"]),
                 "kv_ret_pct": round(100.0 * float(np.mean([r["natural_pause_evict_tau005"]["kv_retention_frac"] for r in per_seed_v2])), 2),
             },
+            "static_neg_ctrl_dense_same_frac": _m(lambda r: r["static_neg_ctrl_dense"]["mean_same_frac"]),
+            "static_neg_ctrl_evict_same_frac": _m(lambda r: r["static_neg_ctrl_evict_tau005"]["mean_same_frac"]),
             "static_neg_ctrl_dense_spurious": _m(lambda r: r["static_neg_ctrl_dense"]["spurious_move_frac"]),
             "total_est_cost_usd": round(sum(r["est_cost_usd"] for r in per_seed_v2), 4),
             "per_seed": per_seed_v2,

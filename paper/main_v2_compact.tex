@@ -1,0 +1,204 @@
+\documentclass[11pt]{article}
+\usepackage[margin=0.88in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{enumitem}
+
+\definecolor{linkblue}{RGB}{24,78,138}
+\hypersetup{colorlinks=true, linkcolor=linkblue, citecolor=linkblue, urlcolor=linkblue}
+
+\newtheorem{proposition}{Proposition}
+
+\title{\textbf{Event-Clock Attention and Key-Folded Novelty Bias for Trainable Physical KV Eviction in Causal Video World Models}}
+\author{Peter Wei\\ \texttt{peterwei.org}}
+\date{December 2026 (\texttt{v2.0} Camera-Ready Consolidation)}
+
+\begin{document}
+\emergencystretch=2.5em
+\maketitle
+
+\begin{abstract}
+Autoregressive video world models anchored to wall-clock positional indices (\texttt{M-RoPE}) allocate equal temporal phase and KV-cache capacity to redundant static patches and active motion, inducing severe out-of-distribution drift under frame-rate shifts or stationary pauses while forcing costly KV retention over long horizons. We introduce \textbf{Event-Clock Attention with Key-Folded Log-Novelty Bias} (\texttt{Helical M-RoPE v2.0}), a strictly raster-causal ($0.000000$ intra-frame future leak) mechanism executing inside \textbf{100\% unmodified FlashAttention and \texttt{FlexAttention}}. A patch-matched causal EMA detector $g_{f,p,k} \in [0, 1]$ drives two coupled mechanisms inside a role-split 2-tier KV layout (archive heads $+$ local sliding-window rulers $W{=}(4,2)$): (i)~a 1-frame-lagged proper-time temporal coordinate $C_{f,k} = \sum_{\tau < f} \bar{g}_{\tau,k}$ that halts rotational drift during pauses, and (ii)~a key-only log-novelty softmax bias $b_{n,k} = \log(g_{n,k} + \varepsilon)$ folded into \textbf{two trailing 14-bit Dekker channels} ($\lambda{=}0$, removing exponential decay and reclaiming a full temporal RoPE plane relative to our legacy 4-channel formulation). Because static patches are trained to carry near-zero softmax weight ($\alpha_{\mathrm{p50}} = 0.0018$), they can be physically compacted out of GPU HBM in place via a zero-mask finite sentinel ($-724$ nats) with near-lossless fidelity ($\mathrm{KL} = 0.00029\text{--}0.00037$ at $W_{\mathrm{prot}}{=}0$). Across $3$-seed $81.9\text{M}$ \texttt{DROID} factorials ($24$ checkpoints + $3$-seed \texttt{v2.0} 2-ch confirmation), $3$-seed command-conditioned transfer (\texttt{actions\_f16} only), $3$-seed compressed-\texttt{t\_pos} perceptual frame-deduplication audits, $3$-seed moving wrist-camera rollouts (\texttt{berkeley\_rpt}), and real trained $197\text{M}$ ($d_h{=}128$) H100 streaming \texttt{CUDAGraph} benchmarks ($65.5\text{k}$ tokens), physical compaction cuts live KV by $87\%\text{--}93\%$ ($3.26{\times}\text{--}3.86{\times}$ lower decode peak VRAM, freeing $25.8\text{ GB}$ HBM3 at $B{=}32$), accelerates batched live decode $1.69{\times}\text{--}2.91{\times}$ ($1.39{\times}\text{--}1.59{\times}$ E2E), retains $98.6\%\text{--}99.8\%$ of $n{=}128$ counterfactual distant-history recall, and cuts exact post-pause freezes from $60\text{--}67/96$ (\texttt{M-RoPE}) to $0\text{--}1/96$.
+\end{abstract}
+
+% ===========================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Causal autoregressive video world models~\cite{bruce2024genie,wu2024ivideogpt} face two tightly coupled bottlenecks at deployment horizons ($100\text{--}1{,}000+$ frames): \emph{temporal extrapolation} under variable motion rates or stationary pauses, and \emph{KV-cache memory growth} across thousands of visual patches per second. Standard 3D rotary embeddings (\texttt{M-RoPE}~\cite{wang2024qwen2vl,bai2025qwen3vl}, \texttt{VideoRoPE}~\cite{wei2025videorope}, \texttt{HoPE}~\cite{chen2025hope}) advance temporal phase uniformly by wall-clock frame index $t$, causing out-of-distribution phase drift during pauses and forcing inference systems to retain dense KV histories or rely on lossy heuristic eviction~\cite{xiao2024streamingllm,zhang2023h2o,li2024snapkv} that discards distant visual state. Conversely, recent content-adaptive positional schemes such as \texttt{CoPE}~\cite{golovneva2024cope} and \texttt{FoX}~\cite{lin2025fox} either require $O(T^2)$ custom score matrices (preventing write-once KV compaction) or suffer catastrophic KL collapse ($\mathrm{KL}{=}8.90$) when tokens are physically pruned.
+
+We show that both bottlenecks share one unified, unmodified-kernel solution. Building on our archival Stage~1--14 technical report~\cite{wei2026helicalmrope} (40~pages, 52~Hugging Face checkpoints), our complete 3-seed $2{\times}2{\times}2$ factorial disentanglement (\S\ref{sec:factorial}) proved a decisive simplification: \textbf{the interaction \texttt{Event Clock $\times$ Key-Folded Novelty Bias} drives OOD stability and lossless eviction, whereas learned Dekker exponential decay ($\lambda > 0$) hurts distant recall and adds $14\%$ training overhead.} Setting $\lambda \equiv 0$ eliminates the two dead query channels ($z^{(q)}_{\mathrm{hi}}{=}z^{(q)}_{\mathrm{lo}}{=}0$) from our legacy 4-channel Dekker tail, collapsing the entire key-only bias and ragged compaction sentinel into \textbf{2 trailing channels} while reclaiming a full temporal RoPE plane (\texttt{v2.0}). Our contributions are:
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
+\item \textbf{Decay-Free 2-Channel Key-Folded Novelty Bias (\S\ref{sec:method}):} A strictly raster-causal ($0.000000$ future leak) patch-matched event clock paired with a key-only bias $b_{n,k}{=}\log(g_{n,k}{+}\varepsilon)$ packed into channels $[d_h{-}2 : d_h]$ inside unmodified FlashAttention and \texttt{FlexAttention}, with an analytical $L_2$ eviction error bound $\|y{-}y_{\mathrm{kept}}\|_2 \le 2\alpha\max_j\|v_j\|_2$ and zero-mask in-place GPU compaction via a finite $-2048.0$ sentinel ($-724$ nats).
+\item \textbf{Complete 3-Seed $2{\times}2{\times}2$ Factorial \& \texttt{v2.0} 2-Channel Confirmation (\S\ref{sec:factorial}):} Across $24$ matched $81.9\text{M}$ \texttt{DROID} checkpoints plus $3$-seed \texttt{v2.0} 2-channel confirmation (\texttt{PREREG\_\allowbreak STAGE15\_\allowbreak V2\_\allowbreak EVENT\_\allowbreak EVICT.md}), we isolate \texttt{Clock $\times$ Bias} via exact Yates contrasts, confirm $98.6\%\text{--}99.8\%$ retention of $n{=}128$ counterfactual distant-history sensitivity at $10\%\text{--}13\%$ live KV, and verify full-grid ($64/64$ patches) removed attention mass $\alpha_{\mathrm{p50}} \le 0.0019$.
+\item \textbf{Airtight Front-End Frame-Dedup Frontier (Uncompressed \& Compressed \texttt{t\_pos}) \& Command-Conditioned Transfer (\S\ref{sec:dedup_cmd}):} Auditing $8$ perceptual/VQ frame-dedup thresholds under \emph{both} uncompressed and exact compressed \texttt{t\_pos} (\texttt{Stage 15A}) proves why whole-frame dropping cannot replace patch-level eviction, while 3-seed \texttt{actions\_f16}-only training confirms full transfer to strictly command-conditioned open-loop rollouts scored by \texttt{RAFT-Small} optical flow~\cite{teed2020raft}.
+\item \textbf{Real Trained $197\text{M}$ Hopper H100 Streaming \texttt{CUDAGraph} Speedups (\S\ref{sec:systems}):} Parity-verified ($99.2\%\text{--}100.0\%$ top-1, $0$ bucket clamps), continuously evolving $197\text{M}$ ($d_h{=}128$, $65.5\text{k}$ tokens) streaming delivers $1.69{\times}\text{--}2.91{\times}$ batched live decode speedups ($1.39{\times}\text{--}1.59{\times}$ E2E over $64$ generated frames) and $3.26{\times}\text{--}3.86{\times}$ lower decode peak VRAM against $2.88\text{--}3.08\text{ TB/s}$ \texttt{flash\_attn\_with\_kvcache}.
+\end{enumerate}
+
+% ===========================================================================
+\section{Method: Event-Clock Attention \& 2-Channel Key-Folded Bias}
+\label{sec:method}
+
+\subsection{Strictly Raster-Causal Patch-Matched Event Clock}
+Consider a causal discrete-video Transformer processing $F$ frames of $P{=}H_p{\times}W_p$ visual tokens in raster order (at $128{\times}128$ \texttt{aMUSEd} VQ, $P{=}8{\times}8{=}64$). Alongside standard $Q,K,V$, each attention layer projects a compact probe $u_{f,p,k}\in\mathbb{R}^{d_g}$ ($d_g{=}32$, $L_2$-normalized) per KV group $k\in\{0,\dots,H_{\mathrm{kv}}{-}1\}$ and maintains a per-patch causal exponential moving average strictly across \emph{completed prior frames}:
+\begin{equation}
+S_{f-1,p,k} = \gamma_k S_{f-2,p,k} + (1 - \gamma_k) u_{f-1,p,k}, \qquad
+\nu_{f,p,k} = 1 - \frac{\langle u_{f,p,k}, S_{f-1,p,k}\rangle}{\sqrt{\|S_{f-1,p,k}\|_2^2 + 10^{-6}}}.
+\label{eq:ema}
+\end{equation}
+Using a learnable per-group dead-zone $\tau_k{=}\mathrm{softplus}(\beta^{\mathrm{dz}}_k)$, sensitivity $\kappa_k{=}\mathrm{softplus}(\alpha_k)$, and role-split floor $\varepsilon^{\mathrm{fl}}_k$ (hard-masked to $0$ on archive groups), the patch novelty gate and 1-frame-lagged proper-time frame clock are
+\begin{equation}
+g_{f,p,k} = \varepsilon^{\mathrm{fl}}_k + (1 - \varepsilon^{\mathrm{fl}}_k)\tanh\!\big(\kappa_k\,\mathrm{ReLU}(\nu_{f,p,k} - \tau_k)\big), \qquad
+C_{f,k} = \sum_{\tau = 0}^{f - 1} \left(\frac{1}{P}\sum_{p=0}^{P-1} g_{\tau,p,k}\right).
+\label{eq:clock}
+\end{equation}
+Because $g_{f,p,k}$ compares token $(f,p)$ solely against $S_{f-1,p,k}$ and $C_{f,k}$ depends exclusively on frames $\tau < f$, intra-frame future leakage is identically $0.000000$, spatial $(H,W)$ M-RoPE planes remain undistorted within every frame, and exact or sub-deadzone stationary pauses freeze $C_{f,k}$ without rotational drift.
+
+\subsection{2-Channel Key-Only Log-Novelty Bias \& Analytical Eviction Bound}
+Applying a change-of-variables dwell measure $\mathrm{d}C \approx g_{n,k}\,\mathrm{d}n$ to the continuous-time attention kernel adds the strictly key-only bias $b_{n,k} = \log(g_{n,k} + \varepsilon)$ to every archive key logit ($\varepsilon$ log-linearly annealed $50 \to 10^{-4}$ over the first $20\%$ of training steps so gradients flow smoothly before suppressing static keys by $-9.21$ nats). In our legacy 4-channel Dekker layout (\texttt{dekker\_4ch}), $Q$ and $K$ reserved $4$ trailing channels for $(-\lambda C_m, \lambda C_n + b_n)$; once Stage~14A established that $\lambda \equiv 0$ outperforms $\lambda > 0$, the query slots became identically zero. In \texttt{v2.0} (\texttt{dekker\_mode="key\_bias\_2ch"}), we pack the bounded key bias into \textbf{only 2 trailing channels} $[d_h{-}2 : d_h]$, reclaiming $2$ channels ($1$ full temporal RoPE plane: $(7,12,12)$ at $d_h{=}64$ and $(23,20,20)$ at $d_h{=}128$) and preserving exact content-norm scaling $q_{\mathrm{scale}}{=}\sqrt{d_h/(d_h{-}2)}$:
+\begin{equation}
+q_{\mathrm{tail}} = [s,\, s], \qquad k_{\mathrm{tail}} = [b^{\mathrm{hi}}_{n,k},\, b^{\mathrm{lo}}_{n,k}], \qquad
+\frac{\langle q_{\mathrm{tail}}, k_{\mathrm{tail}}\rangle}{\sqrt{d_h}} = \frac{s(b^{\mathrm{hi}}_{n,k} + b^{\mathrm{lo}}_{n,k})}{\sqrt{d_h}} = b_{n,k},
+\label{eq:2ch_bias}
+\end{equation}
+where $b^{\mathrm{hi}}_{n,k} + b^{\mathrm{lo}}_{n,k}$ is the 14-bit Dekker~\cite{dekker1971floating} double-\texttt{bf16} split of $b_{n,k}\sqrt{d_h}/s$ ($s{=}181/64$ for $d_h{=}64$, $s{=}4$ for $d_h{=}128$; $< 5{\times}10^{-4}$ \texttt{bf16} error across $[-9.21, 0]$). Because $b_{n,k}$ depends solely on key $n$, KV entries are strictly write-once and execute inside unmodified FlashAttention.
+
+\begin{proposition}[Attention-Mass Eviction Error Bound]
+\label{prop:bound}
+Let $\mathcal{E}$ be any subset of strictly past archive tokens evicted for query $m$, and let $\alpha = \sum_{n\in\mathcal{E}} p_{m,n}$ be their combined dense softmax probability mass. Then the attention output shift between dense ($y$) and evicted ($y_{\mathrm{kept}}$) attention satisfies
+\begin{equation}
+\|y - y_{\mathrm{kept}}\|_2 \;\le\; 2\alpha \max_{j \le m} \|v_j\|_2.
+\label{eq:evict_bound}
+\end{equation}
+\end{proposition}
+\noindent Because static tokens carry $b_{n,k} \approx -9.21$ nats during training, $\alpha$ becomes negligibly small ($\mathrm{p50} \approx 0.0019$) and physically dropping tokens with $g_{n,k} \le \tau$ ($\tau \in \{0.005, 0.05\}$, $W_{\mathrm{prot}}{=}0$, frame~$0$ retained) incurs near-zero KL divergence.
+
+\subsection{Role-Split 2-Tier KV Layout \& Zero-Mask Physical Compaction}
+Partitioning the $H_{\mathrm{kv}}{=}4$ GQA groups into \textbf{2 long-range archive groups} (event-clock + 2-ch log-novelty bias, physically compacted on $g_{n,k} \le \tau$) and \textbf{2 local wall-clock sliding-window rulers} ($W{=}4$ and $W{=}2$ frames, fused via \texttt{FlexAttention}~\cite{dong2024flexattention}) preserves sharp short-range temporal smoothness even when static patches are compacted from the archive. During batched live streaming ($B > 1$), different batch elements retain ragged archive lengths $L_{\mathrm{arch}}[b] \le L_{\max}$. Rather than allocating an $O(BT^2)$ boolean mask, we pre-fill vacated slots in $[L_{\mathrm{arch}}[b], L_{\max})$ with zeros except channel $-2$ set to $-2048.0$ (index $-3$ in legacy 4-ch): its inner product with $q_{\mathrm{tail}}{=}[s, s]$ equals $-2048 s/\sqrt{d_h} = -724.0$ nats ($\exp(-724) \equiv 0$ in \texttt{fp32}), masking ragged gaps inside \emph{maskless} FlashAttention with zero GPU-to-CPU synchronization and $< 10^{-5}$ \texttt{fp32} parity against masked eviction.
+
+% ===========================================================================
+\section{Complete 3-Seed $2{\times}2{\times}2$ Factorial \& \texttt{v2.0} 2-Channel Confirmation}
+\label{sec:factorial}
+
+We train and evaluate parameter-matched $81.9\text{M}$ ($12\text{L}, d{=}768, H_q{=}12, H_{\mathrm{kv}}{=}4, d_h{=}64$, \texttt{d\_ff}$\bmod 16{=}0$) causal video world models on $4.05\text{M}$ \texttt{aMUSEd} $8{\times}8$-VQ frames of real robot manipulation (\texttt{DROID}~\cite{khazatsky2024droid}, $3{,}000$ steps, $BS{=}32$, $24\text{f}$ training clips at $5\text{ fps}$, seeds $\{42, 101, 202\}$, $0$ NaNs), evaluated zero-shot on $3{\times}$ FPS ($72\text{f}$), continuous $144\text{f}$ (strict \texttt{DistOnly} re-exposure excluding both sinks $[0,1]$ and the entire recent $24\text{f}$ window $[f{-}24,f)$), $n{=}128$ counterfactual distant-history swaps, and $3{\times}32{=}96$ closed-loop rollouts ($T{=}0.85, p{=}0.90$) on Exact \texttt{Pause64}, Jittered/Noisy \texttt{Pause64} ($\pm 1\text{px} + \sigma{=}4/255$, $0.15\%$ exact duplicates), real un-synthesized Natural \texttt{DROID} Pauses, and Static Zero-Action Negative Controls.
+
+% Stage 14A + Stage 15B verified 3-seed results
+\begin{table}[t]
+\centering
+\caption{\textbf{Complete 3-Seed $2{\times}2{\times}2$ Factorial (\texttt{Clock $C \times$ Decay $D \times$ Bias $B$}, 24 Checkpoints) \& \texttt{v2.0} 2-Channel Confirmation (Stage~15B)} ($81.9\text{M}$ \texttt{DROID}, Seeds $\{42, 101, 202\}$, exact $+0.0001\%$ param parity for \texttt{v2.0} $81{,}911{,}800$ vs.\ \texttt{M-RoPE} $81{,}911{,}680$). Eviction columns evaluate $\tau{=}0.005$ ($W_{\mathrm{prot}}{=}0$, $10.4\%\text{--}13.1\%$ live KV).}
+\label{tab:factorial}
+\footnotesize
+\setlength{\tabcolsep}{3.0pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}clccccccccc@{}}
+\toprule
+$(C,D,B)$ & $81.9\text{M}$ 2-Tier Arm (3s) & ID24 & $144\text{f}$ Ov $\downarrow$ & \texttt{DistOnly} $\downarrow$ & \texttt{P64} $\Delta_{\mathrm{ov}}$ & KL ($\alpha_{\mathrm{p95}}$) $\downarrow$ & Swap$_{128}$ (D/E) $\uparrow$ & EP64 Frz/R2/$\mathrm{EPE}_{\mathrm{m}}$ & NatP R2 (Ev) & Stat \% \\
+\midrule
+$(0,0,0)$ & \texttt{M-RoPE (2-tier)} & $1.654$ & $1.177{\pm}.012$ & $4.270{\pm}.073$ & $+.325{\pm}.100$ & --- & $+.66$ / --- & $60$ / $135.3$ / $1.46$ & $89.8$ (---) & $99.9\%$ \\
+$(0,0,1)$ & \texttt{Wall-Clock + Bias} & $1.650$ & $1.899{\pm}.312^*$ & $3.808{\pm}.175$ & $+.605{\pm}.154^*$ & $.049$ ($.738^*$) & $+2.52^*/2.59^*$ & $0$ / $104.4^*$ / $4.93^*$ & $76.6^*$ ($73.8^*$) & $37.4\%^*$ \\
+$(0,1,0)$ & \texttt{Wall-Clk + Decay} & $1.655$ & $1.175{\pm}.007$ & $4.300{\pm}.066$ & $+.289{\pm}.055$ & --- & $+.66$ / --- & $56$ / $135.5$ / $1.47$ & $90.1$ (---) & $99.9\%$ \\
+$(0,1,1)$ & \texttt{Wall-Clk+Dec+Bias} & $1.656$ & $1.979{\pm}.273^*$ & $3.890{\pm}.367$ & $+.774{\pm}.327^*$ & $.071$ ($.594^*$) & $+2.16^*/2.23^*$ & $0$ / $144.2^*$ / $10.27^*$ & $85.6^*$ ($83.5^*$) & $21.5\%^*$ \\
+$(1,0,0)$ & \texttt{Event-Clk (NoBias)} & $1.664$ & $1.122{\pm}.009$ & $3.926{\pm}.003$ & $+.078{\pm}.005$ & $.093$ ($.938^\dagger$) & $+1.04/.83$ & $25$ / $120.9$ / $1.47$ & $81.1$ ($71.3^\dagger$) & $100.0\%$ \\
+$(1,1,0)$ & \texttt{Event-Clk+Dec (NoB)} & $1.661$ & $\mathbf{1.120{\pm}.004}$ & $3.973{\pm}.055$ & $+.070{\pm}.016$ & $.098$ ($.952^\dagger$) & $+1.03/.97$ & $13$ / $121.3$ / $1.46$ & $82.4$ ($69.6^\dagger$) & $100.0\%$ \\
+$(1,1,1)$ & \texttt{Helical Jac (4ch, $\lambda{>}0$)} & $1.652$ & $1.124{\pm}.008$ & $3.685{\pm}.020$ & $\mathbf{+.014{\pm}.001}$ & $.00037$ ($.016$) & $+1.48/1.48$ & $\mathbf{0}$ / $101.3$ / $1.47$ & $77.2$ ($78.8$) & $97.4\%$ \\
+$\mathbf{(1,0,1)}$ & \textbf{\texttt{Jac NoDec (4ch, $\lambda{=}0$)}} & $\mathbf{1.650}$ & $1.129{\pm}.011$ & $\mathbf{3.628{\pm}.043}$ & $\mathbf{+.014{\pm}.002}$ & $.00033$ ($\mathbf{.013}$) & $\mathbf{+1.71/1.71}$ & $\mathbf{0}$ / $\mathbf{101.0}$ / $\mathbf{1.46}$ & $\mathbf{71.1}$ ($\mathbf{73.1}$) & $97.0\%$ \\
+\midrule
+\textbf{\texttt{v2.0}} & \textbf{\texttt{EventEvict (2ch, $\lambda{=}0$)}} & $1.657$ & $1.131{\pm}.007$ & $3.702{\pm}.064$ & $+.016{\pm}.001$ & $\mathbf{.00029}$ ($.015$) & $+1.40/1.39$ & $1$ / $102.4$ / $1.47$ & $76.0$ ($78.2$) & $\mathbf{97.6\%}$ \\
+\bottomrule
+\end{tabular}}
+\vspace{2pt}
+\parbox{\textwidth}{\scriptsize \textbf{3-Seed Yates Orthogonal Contrasts:} $144\text{f}$ Ov: $\text{Clk}{=}-.434{\pm}.063$, $\mathbf{\text{Clk}{\times}\text{Bias}{=}-.378{\pm}.075}$ vs.\ $\text{Dec}{=}+.018{\pm}.130$; Static \%: $\mathbf{\text{Clk}{\times}\text{Bias}{=}+.338{\pm}.064}$ vs.\ $\text{Dec}{=}-.039{\pm}.027$; \texttt{DistOnly}: $\text{Clk}{=}-.264{\pm}.070$, $\text{Bias}{=}-.364{\pm}.109$, $\text{Dec}{=}+.054{\pm}.122$. $^*$Wall-Clock+Bias cells collapse visually (Jittered $\mathrm{EPE}_{\mathrm{m}}{=}16.2/20.7\text{ px}$). $^\dagger$No-Bias cells lose $-0.69\text{ to }-0.76\text{ dB}$ PSNR under natural-pause eviction. \texttt{v2.0} 2-ch achieves best Jittered \texttt{Pause64} FVD ($95.8$ dense / $98.2$ evicted \texttt{R(2+1)D}; $791/803$ I3D, beating dense \texttt{CoPE} $96.9/798$), best \texttt{KL} ($0.00029$ at $\tau{=}.005$, $0.00480$ at $\tau{=}.05$), and $99.3\%$ \texttt{Swap128} eviction retention ($97.4\%$ dir.\ sens.).}
+\end{table}
+
+Table~\ref{tab:factorial} isolates four causal findings:
+(1)~\textbf{Neither factor works alone:} Wall-Clock + Bias $(0,*,1)$ collapses OOD ($144\text{f}$ Ov $1.90\text{--}1.98$, static hallucination $21.5\%\text{--}37.4\%$), while Event-Clock without Bias $(1,*,0)$ suffers $253{\times}\text{--}298{\times}$ worse eviction KL ($0.093\text{--}0.098$, $\alpha_{\mathrm{p95}}{=}0.94\text{--}0.95$).
+(2)~\textbf{Decay-free $(1,0,1)$ dominates $(1,1,1)$ across $3/3$ seeds:} Eliminating Dekker decay ($\lambda \equiv 0$) improves \texttt{DistOnly} ($3.628$ vs.\ $3.685$), counterfactual \texttt{Swap128} ($+1.714$ vs.\ $+1.482$, surpassing dense \texttt{CoPE}'s $+1.591$), Natural-Pause FVD ($71.1$ vs.\ $77.2$), and training speed ($+14\%$), while keeping full-grid $\alpha_{\mathrm{p95}}{=}0.0134$ and $W_{\mathrm{prot}}{=}0$ $\mathrm{KL}{=}0.00033$.
+(3)~\textbf{\texttt{v2.0} 2-Channel Key-Bias Confirmation (\texttt{Stage 15B}, honest trade-off):} Eliminating the two dead query channels (\texttt{key\_bias\_2ch}, $81{,}911{,}800$ params, $+0.0001\%$ vs.\ \texttt{M-RoPE}) delivers our tightest eviction KL ever measured ($\mathbf{0.00029}$ at $\tau{=}0.005$ / $\mathbf{0.00480}$ at $\tau{=}0.05$, $\alpha_{\mathrm{p50}}{=}0.0018$, $\alpha_{\mathrm{p95}}{=}0.0149$), $99.3\%$ counterfactual swap retention ($+1.402 \to +1.392$, $97.4\%$ directional sensitivity), the best Jittered \texttt{Pause64} FVD of any model in our suite ($\mathbf{95.8}$ dense / $\mathbf{98.2}$ evicted \texttt{R(2+1)D}; $\mathbf{791/803}$ I3D, beating even uncompressed dense \texttt{CoPE}'s $96.9/798$ at $17.3\%$ KV), highest Natural-Pause PSNR ($17.77\text{ dB}$, \texttt{dir\_cos} $+0.2673$, I3D $687$ dense / $719$ evicted), and highest Static-Hold agreement among all bias arms ($97.64\%$ dense / $97.85\%$ evicted). Candidly (per our Stage~15 pre-registered null rule), assigning the 2 reclaimed channels to a 7th rotated temporal frequency (\texttt{mrope\_section}$=(7,12,12)$ vs.\ $(6,12,12)$) modestly trails 4-ch $(1,0,1)$ on $144\text{f}$ \texttt{DistOnly} ($3.702{\pm}.064$ vs.\ $3.628{\pm}.043$) and \texttt{Swap128} ($+1.402$ vs.\ $+1.714$, with $1/96$ Exact \texttt{Pause64} freeze on $s202$), while still beating \texttt{M-RoPE} by $-0.57$ nats on \texttt{DistOnly} and $2.1{\times}$ on \texttt{Swap128}---indicating that assigning the 2 reclaimed channels as unrotated \texttt{NoPE} content dims rather than a 7th rotated $T$-plane is a clean zero-cost ablation for future scaling.
+(4)~\textbf{External baselines:} Against dense \texttt{CoPE} ($51.6\%$ KV, $3.545$ \texttt{DistOnly}, non-evictable), \texttt{FoX} ($4.347$ dense / $10.15$ evicted, $\mathrm{KL}{=}8.90$), \texttt{Sink(2)+W(22)} ($4.586$, $\Delta_{\mathrm{swap}}{=}-0.032$), and \texttt{M-RoPE+PatchChangeEvict} ($3.831$, $\mathrm{KL}{=}0.146$, $503{\times}$ worse KL than \texttt{v2.0}), our evicted archive occupies the strict bottom-left KV-vs.-recall Pareto frontier.
+
+% ===========================================================================
+\section{Compressed-\texttt{t\_pos} Perceptual Dedup Audit \& Command Transfer}
+\label{sec:dedup_cmd}
+
+\subsection{Why Front-End Frame Deduplication Cannot Replace Patch-Level Eviction (Stage~15A)}
+A natural objection is whether an external front-end frame deduplicator before standard \texttt{M-RoPE} achieves the same pause immunity and KV savings. Stage~14B tested $8$ causal frame-dedup thresholds (\texttt{ExactFrameSkip}, RGB \texttt{PerceptL1}, \texttt{DINOv2} cosine, \texttt{VQFrac}) on \texttt{M-RoPE (2-tier)}, showing that loose thresholds fail on jittered/natural pauses while aggressive thresholds degrade natural pauses and leave active $144\text{f}$ \texttt{DistOnly} stuck at $4.23\text{--}4.29$. To eliminate any evaluation asymmetry between pause rollouts (which physically compress prompt frames) and active $144\text{f}$ NLL (where Stage~14B kept wall-clock \texttt{t\_pos}$=0..143$ uncompressed), \textbf{Stage~15A} (\texttt{results/stage15a\_dedup\_compressed\_3seed.json}, $3$ seeds) evaluates all $8$ dedup thresholds on active $144\text{f}$ video under three strictly aligned protocols: (i)~legacy \texttt{uncompressed\_t\_pos}, (ii)~\texttt{compressed\_t\_pos\_archive\_evict} (compressing \texttt{t\_pos} on archive while keeping dense rulers), and (iii)~\texttt{compressed\_t\_pos\_full\_stream} (compressing \texttt{t\_pos} and dropping skipped frames across rulers too---unit-tested to $<10^{-5}$ parity against physically omitting skipped frames before \texttt{M-RoPE}).
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Stage~15A 3-Seed Active-$144\text{f}$ Front-End Frame-Dedup Audit: Uncompressed vs.\ Compressed \texttt{t\_pos}} ($81.9\text{M}$ \texttt{M-RoPE 2-tier}, $n{=}16$ clips $\times 3$ seeds; dense baseline: $144\text{f}$ Ov $= 1.1750$, \texttt{DistOnly} $= 4.2855$). Physically dropping frames before \texttt{M-RoPE} (\texttt{Comp.\ Full-Stream}) severely degrades active $144\text{f}$ overall NLL ($+0.30\text{ to }+0.56$ nats) while still trailing patch-level \texttt{EventEvict} (\texttt{DistOnly} $3.63$, Ov $1.13$) by $+0.30\text{ to }+0.50$ nats.}
+\label{tab:stage15a}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrr|cc|cc|cc@{}}
+\toprule
+& & & \multicolumn{2}{c|}{\textbf{Uncomp.\ \texttt{t\_pos} (14B)}} & \multicolumn{2}{c|}{\textbf{Comp.\ \texttt{t\_pos} (Arch Only)}} & \multicolumn{2}{c}{\textbf{Comp.\ \texttt{t\_pos} (Full Stream)}} \\
+Front-End Dedup Config (3s) & Kept Fr. & Live KV & $144\text{f}$ Ov $\downarrow$ & \texttt{DistOnly} $\downarrow$ & $144\text{f}$ Ov $\downarrow$ & \texttt{DistOnly} $\downarrow$ & $144\text{f}$ Ov $\downarrow$ & \texttt{DistOnly} $\downarrow$ \\
+\midrule
+\texttt{exact\_frame\_skip} & $99.4\%$ & $50.7\%$ & $1.1747$ & $4.2850$ & $1.1745$ & $4.2850$ & $1.1744$ & $4.2846$ \\
+\texttt{percept\_dino\_cos\_0p035} & $95.1\%$ & $48.6\%$ & $1.1733$ & $4.2788$ & $1.1728$ & $4.2960$ & $1.1719$ & $4.2831$ \\
+\texttt{percept\_l1\_0p015} & $91.7\%$ & $46.9\%$ & $1.1734$ & $4.2758$ & $1.1736$ & $4.2982$ & $1.1733$ & $4.2763$ \\
+\texttt{percept\_l1\_0p025} & $77.3\%$ & $39.7\%$ & $1.1814$ & $4.2586$ & $1.1790$ & $4.2973$ & $1.2099$ & $4.2444$ \\
+\texttt{vq\_frac\_0p20} & $61.4\%$ & $31.8\%$ & $1.1870$ & $4.2259$ & $1.1845$ & $4.2770$ & $1.2490$ & $4.1642$ \\
+\texttt{percept\_l1\_0p040} & $48.0\%$ & $25.0\%$ & $1.2098$ & $4.2443$ & $1.2079$ & $4.3038$ & $\mathbf{1.4706}$ & $4.1281$ \\
+\texttt{vq\_frac\_0p45} & $22.8\%$ & $12.5\%$ & $1.2290$ & $4.2316$ & $1.2307$ & $4.3060$ & $\mathbf{1.7355}$ & $3.9286$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Table~\ref{tab:stage15a} closes the frame-dedup debate decisively: compressing \texttt{t\_pos} on archive groups alone (\texttt{Arch Only}) leaves \texttt{DistOnly} slightly \emph{worse} ($4.28\text{--}4.31$) because pretrained wall-clock \texttt{M-RoPE} heads suffer phase mismatch under irregular frame drops; meanwhile, true physical front-end frame dropping (\texttt{Full Stream}) blinds the local $(W{=}4, W{=}2)$ rulers on active frames, exploding active $144\text{f}$ overall NLL from $1.175 \to \mathbf{1.471}$ ($+0.30$ nats at \texttt{PerceptL1 0.040}) and $\mathbf{1.736}$ ($+0.56$ nats at \texttt{VQFrac 0.45}) while \texttt{DistOnly} ($3.93\text{--}4.13$) still trails patch-level \texttt{EventEvict} ($3.63$) by $+0.30\text{--}0.50$ nats. Whole-frame dropping cannot evict the $80\%$ static background patches inside moving frames without destroying foreground motion continuity.
+
+\subsection{Strictly Command-Conditioned Transfer, RAFT Flow, \& Moving Wrist Cameras}
+\noindent\textbf{Command-Conditioned \texttt{DROID} (Stage~14C, 3 Seeds, \texttt{actions\_f16} Only):} Training 3-seed $81.9\text{M}$ models conditioned \emph{exclusively} on strictly causal commanded setpoints $[u_{f-1}, u_{f-1}-u_{f-2}]$ (zero realized states) confirms full transfer: evicted \texttt{Jacobian} ($\tau{=}0.005$, $13.5\%$ KV, $\mathrm{KL}{=}0.00031$) cuts \texttt{DistOnly} from $4.468$ (\texttt{M-RoPE}) / $4.676$ (\texttt{Sink+W}) to $\mathbf{3.776}$, retains $99.6\%$ of \texttt{Swap128} ($+1.299$ vs.\ $+0.580$ \texttt{M-RoPE} / $-0.031$ \texttt{Sink+W}), eliminates Exact \texttt{Pause64} freezes ($0/96$ vs.\ $67/96$; \texttt{RAFT-Small} $\text{acc}_{60}\;+8.67\text{pp}$ $[+4.69,+12.54]$, \texttt{cumDispErr} $-0.203\text{ px}$ $[-0.311,-0.095]$; candidly noting ExactP64 PSNR $-0.118\text{ dB}$), and wins simultaneously across \emph{all} metrics on real Natural Pauses ($10.3\%\text{--}12.3\%$ KV: \texttt{R(2+1)D} $80.0\text{--}82.1$ vs.\ $94.0\text{--}97.6$, PSNR $+0.075\text{--}0.097\text{ dB}$, \texttt{dir\_cos} $+0.037$ $[+0.013,+0.060]$ at $\tau{=}0.05$, $\text{acc}_{60}\;+6.45\text{--}6.74\text{pp}$, \texttt{cumDispErr} $-0.143\text{ to }-0.209\text{ px}$) while maintaining $98.0\%$ static zero-command agreement.
+
+\noindent\textbf{Cross-Domain Generality:} On 3-seed moving wrist-camera video (\texttt{berkeley\_rpt}~\cite{radosavovic2023rpt}, $48$ closed-loop rollouts), evicted \texttt{Jacobian} ($\tau{=}0.05$, $13.4\%$ KV) outperforms dense \texttt{M-RoPE} ($22.74\text{ vs.\ }22.02\text{ dB}$ PSNR, $+0.72\text{ dB}$). Additional exploratory single-seed anchors (\texttt{MUTEX}, \texttt{UCF-101}, $77\text{M}$ \texttt{BAIR}, $197\text{M}$ \texttt{DROID}, and native $256{\times}256$ loss-gated annealing) are documented in the archival report~\cite{wei2026helicalmrope}.
+
+% ===========================================================================
+\section{Real Trained $197\text{M}$ Hopper H100 Streaming \texttt{CUDAGraph} Systems}
+\label{sec:systems}
+
+Table~\ref{tab:systems} summarizes our parity-checked ($99.2\%\text{--}100.0\%$ top-1 vs.\ eager reference, $0$ bucket clamps across all $22$ timed runs), continuously evolving $197\text{M}$ ($d_h{=}128$) H100 streaming \texttt{CUDAGraph} benchmark ($pf{=}1{,}024 \to gf\in\{16, 64\}$ fresh frames $= 1{,}024\text{--}4{,}096$ generated tokens, live sampling + live EMA/clock + live $2.5\text{--}3.3\text{ ms/f}$ GPU scatter compaction inside the timed loop) against exact valid-prefix \texttt{flash\_attn\_with\_kvcache} saturating $2.88\text{--}3.08\text{ TB/s}$ HBM3 bandwidth.
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Real Trained $197\text{M}$ ($d_h{=}128$) H100 Zero-Clamp Continuously Evolving Streaming \texttt{CUDAGraph}s} ($pf{=}1{,}024 \to gf\in\{16, 64\}$ fresh frames, $65.5\text{k}$ context, $0$ clamps, $99.2\%\text{--}100.0\%$ top-1 parity). Quantizing content KV to \texttt{FP8 E4M3FN} while keeping trailing bias channels in \texttt{bf16} holds $0.99965$ cosine at $65.5\text{k}$ ($\mathrm{KL}{=}0.0033$, stacking analytically to $19.5{\times}\text{--}28.1{\times}$ KV compression).}
+\label{tab:systems}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Batch / Horizon ($197\text{M}$, $65.5\text{k}$ ctx) & \texttt{M-RoPE} $\text{ms/f}$ & Evict $\tau{=}.05 / .005$ $\text{ms/f}$ & Decode Speedup & E2E Speedup & DecPeak VRAM (MB) & KV Ratio (vs.\ 2T/4g) \\
+\midrule
+$B{=}1,\; gf{=}16$ (single stream) & $115.7$ & $115.2\ /\ 119.0$ & $1.00{\times}$ & $0.82{\times}$ & $\mathbf{1{,}250}$ (vs.\ $2{,}048$) & $6.32{\times}\ /\ \mathbf{12.60{\times}}$ \\
+$B{=}8,\; gf{=}16$ & $286.5$ & $\mathbf{169.3}\ /\ 188.4$ & $\mathbf{1.69{\times}}\ /\ 1.52{\times}$ & $\mathbf{1.14{\times}}$ & $\mathbf{2{,}912}$ (vs.\ $9{,}495$) & $5.05{\times}\ /\ 10.07{\times}$ \\
+$B{=}16,\; gf{=}16$ & $470.7$ & $\mathbf{205.8}\ /\ 231.0$ & $\mathbf{2.29{\times}}\ /\ 2.04{\times}$ & $\mathbf{1.23{\times}}$ & $\mathbf{4{,}789}$ (vs.\ $17{,}957$) & $4.99{\times}\ /\ 9.95{\times}$ \\
+$B{=}32,\; gf{=}16$ & $836.5$ & $\mathbf{287.3}\ /\ 346.1$ & $\mathbf{2.91{\times}}\ /\ 2.42{\times}$ & $\mathbf{1.25{\times}}$ & $\mathbf{9{,}016}$ (vs.\ $34{,}786$) & $4.58{\times}\ /\ 9.13{\times}$ \\
+\midrule
+$B{=}8,\; gf{=}64$ ($4{,}096$ fresh tok) & $290.4$ & $\mathbf{174.0}\ /\ 188.2$ & $\mathbf{1.67{\times}}\ /\ 1.54{\times}$ & $\mathbf{1.39{\times}}$ & $\mathbf{3{,}681}$ (vs.\ $10{,}264$) & $4.28{\times}\ /\ 8.55{\times}$ \\
+$B{=}16,\; gf{=}64$ ($4{,}096$ fresh tok) & $473.3$ & $\mathbf{212.4}\ /\ 238.1$ & $\mathbf{2.23{\times}}\ /\ 1.99{\times}$ & $\mathbf{1.59{\times}}$ & $\mathbf{5{,}947}$ (vs.\ $19{,}111$) & $4.24{\times}\ /\ 8.46{\times}$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+At $B{=}32$, physical KV compaction cuts live decode peak VRAM $3.86{\times}$ (freeing $25.8\text{ GB}$ HBM3) and accelerates live decode $2.91{\times}$ ($2.42{\times}$ at near-lossless $\tau{=}0.005$); generating $64$ frames amortizes prefill into $1.39{\times}\text{--}1.59{\times}$ end-to-end speedups. Candidly, single-stream $B{=}1$ sits at the HBM launch floor ($1.00{\times}$ decode, $0.82{\times}\text{--}0.93{\times}$ E2E), where the win is $5.1{\times}\text{--}6.3{\times}$ KV compression, and un-graphed dynamic \texttt{torch.compile} stays CPU host-bound ($0.76{\times}$ despite $3.40{\times}$ lower VRAM).
+
+% ===========================================================================
+\section{Related Work, Limitations, \& Conclusion}
+\label{sec:conclusion}
+
+\noindent\textbf{Related Work.} Beyond wall-clock 3D rotary variants (\texttt{M-RoPE}~\cite{wang2024qwen2vl}, \texttt{VideoRoPE}~\cite{wei2025videorope}, \texttt{HoPE}~\cite{chen2025hope}) and post-hoc KV pruning (\texttt{StreamingLLM}~\cite{xiao2024streamingllm}, \texttt{H2O}~\cite{zhang2023h2o}, \texttt{SnapKV}~\cite{li2024snapkv}, \texttt{TempCache}~\cite{samuel2026tempcache}, \texttt{PackCache}~\cite{li2026packcache}), concurrent 2026 works explore native trainable video sparsity (\texttt{Sparse Forcing}~\cite{xu2026sparseforcing}), rate-adaptive rollouts (\texttt{RAR}~\cite{liu2026rar}), self-pruning attention (\texttt{Universal Attention}~\cite{wertheimer2026universalattention}), and dynamic context management (\texttt{L2M}~\cite{zhu2026l2m}). Our \texttt{v2.0} design is uniquely characterized by folding both exact key-only novelty suppression and ragged physical compaction into $2$ trailing channels inside 100\% unmodified FlashAttention without custom attention kernels.
+
+\noindent\textbf{Limitations.} (1)~\emph{Tokenizer \& Dense-\texttt{CoPE} Trade-Off:} Dense uncompressed \texttt{CoPE} ($51.6\%$ KV, non-evictable) still leads dense \texttt{DistOnly} ($3.545$ vs.\ $3.628$ for decay-free $(1,0,1)$); our models use an independent 2D VQ tokenizer rather than a 3D video tokenizer. (2)~\emph{Low-Temperature Decoding ($T{=}0.50$):} Copy-mode freezing drops $\sim 3{\times}$ vs.\ \texttt{M-RoPE} ($32\text{--}37/96$ vs.\ $93/96$) but is not zero at greedy temperatures. (3)~\emph{Hidden Physical Time \& Perpetual Novelty:} Halting temporal advancement during static intervals discards elapsed physical duration for hidden processes (e.g., heating/timers), and perpetual-novelty streams still grow archive memory linearly without an outer capacity policy. (4)~\emph{2D Image Plane vs.\ $3\text{D}$ $SO(3)$:} Scalar event clocks do not track non-commuting $3\text{D}$ camera rotations (addressed separately in our companion $SO(3)$ non-Abelian gauge sequence work).
+
+\noindent\textbf{Conclusion.} Simplifying Helical M-RoPE to a decay-free ($\lambda{=}0$) event clock paired with a 2-channel key-folded log-novelty bias removes dead query channels, reclaims a temporal RoPE plane, closes the compressed-\texttt{t\_pos} perceptual frame-dedup audit, and enables near-lossless, zero-mask physical KV compaction inside unmodified FlashAttention with $2.91{\times}$ batched H100 decode speedups and $3.86{\times}$ VRAM savings. Full archival ablations (Stages~1--14) and $52$ SHA256-checked checkpoints are available at \url{https://github.com/metanoetes/helical-mrope} and \url{https://huggingface.co/metanoetes/helical-mrope}.
+
+{\small
+\bibliographystyle{plain}
+\bibliography{references}
+}
+\end{document}
