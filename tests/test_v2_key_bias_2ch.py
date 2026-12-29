@@ -95,15 +95,31 @@ def test_event_evict_2ch_parameter_parity_all_scales() -> None:
         m_base = VideoWorldModel(arm="standard_mrope_2tier_w4", **cfg)
         m_4ch = VideoWorldModel(arm="jacobian_nodecay_2tier_w4", **cfg)
         m_2ch = VideoWorldModel(arm="event_evict_2ch_2tier_w4", **cfg)
-        p_b, p_4, p_2 = m_base.count_parameters(), m_4ch.count_parameters(), m_2ch.count_parameters()
+        m_2ch_nope = VideoWorldModel(arm="event_evict_2ch_nope_2tier_w4", **cfg)
+        p_b, p_4, p_2, p_2n = (
+            m_base.count_parameters(),
+            m_4ch.count_parameters(),
+            m_2ch.count_parameters(),
+            m_2ch_nope.count_parameters(),
+        )
         rel_vs_base = abs(p_2 - p_b) / float(p_b)
         rel_vs_4ch = abs(p_2 - p_4) / float(p_4)
         assert rel_vs_base < 0.005, f"cfg={cfg}: 2ch={p_2} vs base={p_b} ({rel_vs_base:.4%})"
         assert rel_vs_4ch < 0.005, f"cfg={cfg}: 2ch={p_2} vs 4ch={p_4} ({rel_vs_4ch:.4%})"
+        assert p_2n == p_2, f"cfg={cfg}: 2ch_nope={p_2n} != 2ch={p_2}"
         assert m_2ch.blocks[0].mlp.w_down.weight.shape[1] % 16 == 0
+        # Rotary inv_freq of 2ch+2NoPE must match 4ch (1,0,1) bit-for-bit!
+        assert torch.equal(m_2ch_nope.blocks[0].attn.inv_freq_content, m_4ch.blocks[0].attn.inv_freq_content)
+        assert m_2ch_nope.blocks[0].attn.mrope_section == m_4ch.blocks[0].attn.mrope_section
+        assert m_2ch_nope.blocks[0].attn.nope_content_pairs == 1
+        assert m_2ch_nope.blocks[0].attn.dekker_sentinel_idx == -2
 
 
-def test_event_evict_2ch_causality_compaction_parity_and_audit() -> None:
+@pytest.mark.parametrize("arm,exp_sec,exp_nope", [
+    ("event_evict_2ch_2tier_w4", (7, 12, 12), 0),
+    ("event_evict_2ch_nope_2tier_w4", (6, 12, 12), 1),
+])
+def test_event_evict_2ch_causality_compaction_parity_and_audit(arm: str, exp_sec, exp_nope: int) -> None:
     torch.manual_seed(15)
     common = dict(
         vocab_size=64,
@@ -116,14 +132,15 @@ def test_event_evict_2ch_causality_compaction_parity_and_audit() -> None:
         grid_hw=(2, 2),
         action_dim=4,
     )
-    m = VideoWorldModel(arm="event_evict_2ch_2tier_w4", **common).eval()
+    m = VideoWorldModel(arm=arm, **common).eval()
     m.set_jacobian_eps(1e-4)
     for blk in m.blocks:
         assert isinstance(blk.attn, HelicalMRoPEGQA)
         assert blk.attn.dekker_mode == "key_bias_2ch"
         assert blk.attn.dekker_channels == 2
         assert blk.attn.dekker_sentinel_idx == -2
-        assert blk.attn.mrope_section == (7, 12, 12)
+        assert blk.attn.mrope_section == exp_sec
+        assert blk.attn.nope_content_pairs == exp_nope
         assert blk.attn.disable_dekker_decay is True
         assert blk.attn.enable_jacobian is True
         assert float(blk.attn.get_lambdas().abs().max().item()) == 0.0
@@ -173,7 +190,7 @@ def test_event_evict_2ch_causality_compaction_parity_and_audit() -> None:
     assert aud["max_bound_violation"] <= 1e-5
 
     # 4) Finite bf16 training step
-    m_tr = VideoWorldModel(arm="event_evict_2ch_2tier_w4", **common).to(dtype=torch.bfloat16).train()
+    m_tr = VideoWorldModel(arm=arm, **common).to(dtype=torch.bfloat16).train()
     opt = torch.optim.AdamW(m_tr.parameters(), lr=1e-3)
     lg, _ = m_tr(x1, n_frames=7, action_cond=act[:, :7].to(torch.bfloat16))
     loss = F.cross_entropy(lg[:, :-1].float().reshape(-1, 64), x1[:, 1:].reshape(-1))

@@ -48,6 +48,7 @@ VIDEO_WM_ARMS: Tuple[str, ...] = (
     "helical_nodecay_2tier_w4",
     "jacobian_nodecay_2tier_w4",
     "event_evict_2ch_2tier_w4",
+    "event_evict_2ch_nope_2tier_w4",
     "standard_mrope_2tier_w4",
     "fox_dekker_2tier_w4",
     "ema_fox_2tier_w4",
@@ -979,10 +980,12 @@ class VideoWMBlock(nn.Module):
             "helical_nodecay_2tier_w4",
             "jacobian_nodecay_2tier_w4",
             "event_evict_2ch_2tier_w4",
+            "event_evict_2ch_nope_2tier_w4",
             "ema_fox_2tier_w4",
         ):
             is_v2_tnope = arm in ("naive_helical_v2", "jacobian_helical_v2", "jacobian_helical_v2_multiscale")
-            is_2ch_bias = arm == "event_evict_2ch_2tier_w4"
+            is_2ch_bias = arm in ("event_evict_2ch_2tier_w4", "event_evict_2ch_nope_2tier_w4")
+            is_2ch_nope = arm == "event_evict_2ch_nope_2tier_w4"
             use_mean = is_v2_tnope or arm in (
                 "naive_helical_mean_rot",
                 "helical_2tier_w4",
@@ -993,6 +996,7 @@ class VideoWMBlock(nn.Module):
                 "helical_nodecay_2tier_w4",
                 "jacobian_nodecay_2tier_w4",
                 "event_evict_2ch_2tier_w4",
+                "event_evict_2ch_nope_2tier_w4",
                 "ema_fox_2tier_w4",
             )
             eff_pool = "mean" if use_mean else slot_pool_mode
@@ -1005,6 +1009,7 @@ class VideoWMBlock(nn.Module):
                 "helical_nodecay_2tier_w4",
                 "jacobian_nodecay_2tier_w4",
                 "event_evict_2ch_2tier_w4",
+                "event_evict_2ch_nope_2tier_w4",
                 "ema_fox_2tier_w4",
             )
             is_wc_coord = arm in (
@@ -1017,12 +1022,19 @@ class VideoWMBlock(nn.Module):
                 "helical_nodecay_2tier_w4",
                 "jacobian_nodecay_2tier_w4",
                 "event_evict_2ch_2tier_w4",
+                "event_evict_2ch_nope_2tier_w4",
             )
             has_jac_bias = (
                 arm.startswith("jacobian_")
-                or arm in ("wallclock_jacobian_2tier_w4", "wallclock_decay_jacobian_2tier_w4", "event_evict_2ch_2tier_w4")
+                or arm
+                in (
+                    "wallclock_jacobian_2tier_w4",
+                    "wallclock_decay_jacobian_2tier_w4",
+                    "event_evict_2ch_2tier_w4",
+                    "event_evict_2ch_nope_2tier_w4",
+                )
             )
-            if is_2ch_bias:
+            if is_2ch_bias and not is_2ch_nope:
                 hel_sec = (7, 12, 12) if d_head == 64 else (23, 20, 20)
             else:
                 hel_sec = (6, 12, 12) if d_head == 64 else (22, 20, 20)
@@ -1053,6 +1065,7 @@ class VideoWMBlock(nn.Module):
                 wallclock_t_coord=is_wc_coord,
                 disable_dekker_decay=is_no_decay,
                 dekker_mode="key_bias_2ch" if is_2ch_bias else "dekker_4ch",
+                nope_content_pairs=1 if is_2ch_nope else 0,
                 multiscale_jacobian_group=(n_kv_heads - 2) if arm.endswith("_multiscale") else None,
             )
         elif arm == "fox_dekker_2tier_w4":
@@ -1171,6 +1184,7 @@ class VideoWorldModel(nn.Module):
         "helical_nodecay_2tier_w4": 1568,
         "jacobian_nodecay_2tier_w4": 1568,
         "event_evict_2ch_2tier_w4": 1568,
+        "event_evict_2ch_nope_2tier_w4": 1568,
         "standard_mrope_2tier_w4": 1600,
         "fox_dekker_2tier_w4": 1616,
         "ema_fox_2tier_w4": 1568,
@@ -1198,6 +1212,7 @@ class VideoWorldModel(nn.Module):
         "helical_nodecay_2tier_w4": 2016,
         "jacobian_nodecay_2tier_w4": 2016,
         "event_evict_2ch_2tier_w4": 2016,
+        "event_evict_2ch_nope_2tier_w4": 2016,
         "standard_mrope_2tier_w4": 2048,
         "fox_dekker_2tier_w4": 2064,
         "ema_fox_2tier_w4": 2016,
@@ -1225,6 +1240,7 @@ class VideoWorldModel(nn.Module):
         "helical_nodecay_2tier_w4": 2784,
         "jacobian_nodecay_2tier_w4": 2784,
         "event_evict_2ch_2tier_w4": 2784,
+        "event_evict_2ch_nope_2tier_w4": 2784,
         "standard_mrope_2tier_w4": 2816,
         "fox_dekker_2tier_w4": 2832,
         "ema_fox_2tier_w4": 2784,

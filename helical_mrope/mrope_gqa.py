@@ -489,6 +489,7 @@ class HelicalMRoPEGQA(nn.Module):
         wallclock_t_coord: bool = False,
         disable_dekker_decay: bool = False,
         dekker_mode: str = "dekker_4ch",
+        nope_content_pairs: int = 0,
         multiscale_jacobian_group: Optional[int] = None,
     ) -> None:
         super().__init__()
@@ -519,6 +520,13 @@ class HelicalMRoPEGQA(nn.Module):
         self.dekker_sentinel_idx = -2 if self.dekker_channels == 2 else -3
         self.d_qk_content = d_head - self.dekker_channels
         self.n_pairs_content = self.d_qk_content // 2
+        self.nope_content_pairs = int(nope_content_pairs)
+        if not (0 <= self.nope_content_pairs < self.n_pairs_content):
+            raise ValueError(
+                f"nope_content_pairs={self.nope_content_pairs} must be in [0, {self.n_pairs_content})"
+            )
+        self.n_rot_pairs = self.n_pairs_content - self.nope_content_pairs
+        self.d_qk_rot = 2 * self.n_rot_pairs
         self.d_gate = d_gate
         self.coarse_grid = coarse_grid
         self.coarse_slots = coarse_grid[0] * coarse_grid[1]
@@ -553,13 +561,15 @@ class HelicalMRoPEGQA(nn.Module):
             self.multiscale_jacobian_group = None
 
         if mrope_section is None:
-            if self.dekker_channels == 2:
+            if self.dekker_channels == 2 and self.nope_content_pairs == 1:
+                mrope_section = (14, 24, 24) if d_head == 128 else (6, 12, 12)
+            elif self.dekker_channels == 2:
                 mrope_section = (15, 24, 24) if d_head == 128 else (7, 12, 12)
             else:
                 mrope_section = (14, 24, 24) if d_head == 128 else (6, 12, 12)
-        if sum(mrope_section) != self.n_pairs_content:
+        if sum(mrope_section) != self.n_rot_pairs:
             raise ValueError(
-                f"sum(mrope_section)={sum(mrope_section)} must equal (d_head-{self.dekker_channels})//2={self.n_pairs_content}"
+                f"sum(mrope_section)={sum(mrope_section)} must equal n_rot_pairs={self.n_rot_pairs}"
             )
         self.mrope_section = mrope_section
 
@@ -583,7 +593,7 @@ class HelicalMRoPEGQA(nn.Module):
 
         # Frequency buffers (strictly preserved in fp32 across .to(bf16) via _apply override)
         inv_freq_content = 1.0 / (
-            rope_base ** (torch.arange(0, self.n_pairs_content, dtype=torch.float32) / float(self.n_pairs_content))
+            rope_base ** (torch.arange(0, self.n_rot_pairs, dtype=torch.float32) / float(self.n_rot_pairs))
         )
         inv_freq_full = 1.0 / (
             rope_base ** (torch.arange(0, d_head // 2, dtype=torch.float32) / float(d_head // 2))
@@ -978,15 +988,25 @@ class HelicalMRoPEGQA(nn.Module):
 
         cos_kv, sin_kv = self._assemble_mrope_cos_sin(clock_kv, h_pos, w_pos)
         # Broadcast cos_kv/sin_kv across G query heads without materializing repeat_interleave copies!
-        q_rot = (
-            _apply_rotary_interleaved(
-                q_raw.view(B, Hk, G, T, self.d_qk_content),
-                cos_kv.unsqueeze(2),
-                sin_kv.unsqueeze(2),
-            ).reshape(B, self.n_heads, T, self.d_qk_content)
-            * self.q_scale
-        )
-        k_rot = _apply_rotary_interleaved(k_raw, cos_kv, sin_kv)
+        if self.nope_content_pairs == 0:
+            q_rot = (
+                _apply_rotary_interleaved(
+                    q_raw.view(B, Hk, G, T, self.d_qk_content),
+                    cos_kv.unsqueeze(2),
+                    sin_kv.unsqueeze(2),
+                ).reshape(B, self.n_heads, T, self.d_qk_content)
+                * self.q_scale
+            )
+            k_rot = _apply_rotary_interleaved(k_raw, cos_kv, sin_kv)
+        else:
+            d_r = self.d_qk_rot
+            q_r_in = q_raw[..., :d_r].view(B, Hk, G, T, d_r)
+            q_r_out = _apply_rotary_interleaved(q_r_in, cos_kv.unsqueeze(2), sin_kv.unsqueeze(2)).reshape(
+                B, self.n_heads, T, d_r
+            )
+            q_rot = torch.cat([q_r_out, q_raw[..., d_r:]], dim=-1) * self.q_scale
+            k_r_out = _apply_rotary_interleaved(k_raw[..., :d_r], cos_kv, sin_kv)
+            k_rot = torch.cat([k_r_out, k_raw[..., d_r:]], dim=-1)
 
         # Optional zero-retrain causal vault_mscale on vault group rotary Q channels only
         if self._vault_mscale_enabled and self.n_zero_floor_groups > 0 and token_positions is not None:
