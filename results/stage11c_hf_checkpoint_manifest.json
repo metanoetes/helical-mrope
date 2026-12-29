@@ -1,6 +1,6 @@
 {
   "repo_id": "metanoetes/helical-mrope",
-  "n_uploaded": 27,
+  "n_uploaded": 29,
   "files": [
     {
       "hf_path": "checkpoints/droid_82m_act/jacobian_helical_2tier_w4_s3000_seed42.pt",
@@ -81,10 +81,22 @@
       "description": "81.6M EMA-FoX (2-tier) DROID act-cond seed 42"
     },
     {
+      "hf_path": "checkpoints/droid_82m_act/helical_2tier_w4_s3000_seed42.pt",
+      "size_mb": 311.4,
+      "sha256": "98041793b3f680266b0a43736e204e726f50257432959b0552ad3d48efdeb2f7",
+      "description": "81.6M Helical (2-tier, beta=0) DROID act-cond 2x2 cell seed 42 (Stage 12A)"
+    },
+    {
       "hf_path": "checkpoints/droid_82m_act/naive_helical_mean_rot_s3000_seed42.pt",
       "size_mb": 311.4,
       "sha256": "61186fa8de643dc269f0ee587ea37544a7d04874063470d177f8192266923607",
       "description": "81.6M Helical (1-tier) DROID act-cond seed 42"
+    },
+    {
+      "hf_path": "checkpoints/droid_256px/jacobian_helical_2tier_w4_lossgated_s3600_seed42.pt",
+      "size_mb": 311.41,
+      "sha256": "287fdd79e4cf42066c29fe15c22a0a271067ea0457435ce579ffb27d80dbafa0",
+      "description": "81.6M Jacobian (2-tier) native 256x256 loss-gated eps-anneal rescue seed 42 (Stage 12C)"
     },
     {
       "hf_path": "checkpoints/droid_197m_act/jacobian_helical_2tier_w4_s3500_seed42.pt",

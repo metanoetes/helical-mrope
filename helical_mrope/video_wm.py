@@ -40,6 +40,7 @@ VIDEO_WM_ARMS: Tuple[str, ...] = (
     "jacobian_helical_v2",
     "jacobian_helical_v2_multiscale",
     "naive_helical_mean_rot",
+    "helical_2tier_w4",
     "jacobian_helical_2tier_w4",
     "standard_mrope_2tier_w4",
     "fox_dekker_2tier_w4",
@@ -240,6 +241,7 @@ class BaselineMRoPEGQA(nn.Module):
         sliding_window_frames: Optional[int] = None,
         sink_window_frames: Optional[Tuple[int, int]] = None,
         evict_gate_threshold: Optional[float] = None,
+        external_evict_mask: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, Optional[Dict[str, torch.Tensor]]]:
         del evict_gate_threshold  # unused for deterministic baselines
         B, T, _ = x.shape
@@ -295,7 +297,21 @@ class BaselineMRoPEGQA(nn.Module):
             r_sum = 0.0
             if n_mem_kv > 0:
                 q_mem, k_mem, v_mem = q[:, : n_mem_kv * G], k[:, :n_mem_kv], v[:, :n_mem_kv]
-                if sink_window_frames is not None:
+                if external_evict_mask is not None:
+                    # External heuristic token-eviction mask `(B, T)` bool: True = evict strictly past token in archive groups (`W_prot=0`, frame 0 kept)
+                    ev_tok = external_evict_mask.to(device=device, dtype=torch.bool).clone()
+                    if n_frames > 0:
+                        ev_tok[:, :P] = False
+                    tok_fid = torch.arange(n_frames, device=device, dtype=torch.long).repeat_interleave(P)
+                    idx_t = torch.arange(T, device=device, dtype=torch.long)
+                    base_causal = idx_t.unsqueeze(1) >= idx_t.unsqueeze(0)
+                    strictly_past = (tok_fid.unsqueeze(1) - tok_fid.unsqueeze(0)) > 0
+                    allowed_mem = base_causal.view(1, 1, T, T) & (~(ev_tok.view(B, 1, 1, T) & strictly_past.view(1, 1, T, T)))
+                    out_mem = _gqa_sdpa(
+                        q_mem, k_mem, v_mem, is_causal=False, attn_mask=allowed_mem.expand(B, n_mem_kv * G, T, T)
+                    )
+                    r_mem = float(1.0 - ev_tok.float().mean().item())
+                elif sink_window_frames is not None:
                     n_s, n_r = int(sink_window_frames[0]), int(sink_window_frames[1])
                     r_mem = min(1.0, float(n_s + n_r) / max(1, n_frames))
                     out_mem = _gqa_frame_window_sdpa(
@@ -912,13 +928,19 @@ class VideoWMBlock(nn.Module):
             "jacobian_helical_v2",
             "jacobian_helical_v2_multiscale",
             "naive_helical_mean_rot",
+            "helical_2tier_w4",
             "jacobian_helical_2tier_w4",
             "ema_fox_2tier_w4",
         ):
             is_v2_tnope = arm in ("naive_helical_v2", "jacobian_helical_v2", "jacobian_helical_v2_multiscale")
-            use_mean = is_v2_tnope or arm in ("naive_helical_mean_rot", "jacobian_helical_2tier_w4", "ema_fox_2tier_w4")
+            use_mean = is_v2_tnope or arm in (
+                "naive_helical_mean_rot",
+                "helical_2tier_w4",
+                "jacobian_helical_2tier_w4",
+                "ema_fox_2tier_w4",
+            )
             eff_pool = "mean" if use_mean else slot_pool_mode
-            is_2tier = arm in ("jacobian_helical_2tier_w4", "ema_fox_2tier_w4")
+            is_2tier = arm in ("helical_2tier_w4", "jacobian_helical_2tier_w4", "ema_fox_2tier_w4")
             hel_sec = (6, 12, 12) if d_head == 64 else (22, 20, 20)
             self.attn = HelicalMRoPEGQA(
                 d_model=d_model,
@@ -986,6 +1008,7 @@ class VideoWMBlock(nn.Module):
         sink_window_frames: Optional[Tuple[int, int]] = None,
         evict_gate_threshold: Optional[float] = None,
         evict_protect_recent_frames: int = 0,
+        external_evict_mask: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, Optional[Dict[str, torch.Tensor]]]:
         if isinstance(self.attn, HelicalMRoPEGQA):
             h, diag = self.attn(
@@ -1006,6 +1029,16 @@ class VideoWMBlock(nn.Module):
                 sink_window_frames=sink_window_frames,
                 evict_gate_threshold=evict_gate_threshold,
                 evict_protect_recent_frames=evict_protect_recent_frames,
+            )
+        elif isinstance(self.attn, BaselineMRoPEGQA):
+            h, diag = self.attn(
+                self.norm1(x),
+                n_frames=n_frames,
+                grid_hw=grid_hw,
+                return_diagnostics=return_diagnostics,
+                sliding_window_frames=sliding_window_frames,
+                sink_window_frames=sink_window_frames,
+                external_evict_mask=external_evict_mask,
             )
         else:
             h, diag = self.attn(
@@ -1039,6 +1072,7 @@ class VideoWorldModel(nn.Module):
         "jacobian_helical_v2": 1568,
         "jacobian_helical_v2_multiscale": 1568,
         "naive_helical_mean_rot": 1568,
+        "helical_2tier_w4": 1568,
         "jacobian_helical_2tier_w4": 1568,
         "standard_mrope_2tier_w4": 1600,
         "fox_dekker_2tier_w4": 1616,
@@ -1059,6 +1093,7 @@ class VideoWorldModel(nn.Module):
         "jacobian_helical_v2": 2016,
         "jacobian_helical_v2_multiscale": 2016,
         "naive_helical_mean_rot": 2016,
+        "helical_2tier_w4": 2016,
         "jacobian_helical_2tier_w4": 2016,
         "standard_mrope_2tier_w4": 2048,
         "fox_dekker_2tier_w4": 2064,
@@ -1079,6 +1114,7 @@ class VideoWorldModel(nn.Module):
         "jacobian_helical_v2": 2784,
         "jacobian_helical_v2_multiscale": 2784,
         "naive_helical_mean_rot": 2784,
+        "helical_2tier_w4": 2784,
         "jacobian_helical_2tier_w4": 2784,
         "standard_mrope_2tier_w4": 2816,
         "fox_dekker_2tier_w4": 2832,
@@ -1245,6 +1281,7 @@ class VideoWorldModel(nn.Module):
         evict_gate_threshold: Optional[float] = None,
         evict_protect_recent_frames: int = 0,
         action_cond: Optional[torch.Tensor] = None,
+        external_evict_mask: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, Optional[List[Dict[str, torch.Tensor]]]]:
         ghw = grid_hw or self.grid_hw
         P = ghw[0] * ghw[1]
@@ -1271,6 +1308,7 @@ class VideoWorldModel(nn.Module):
                 sink_window_frames=sink_window_frames,
                 evict_gate_threshold=evict_gate_threshold,
                 evict_protect_recent_frames=evict_protect_recent_frames,
+                external_evict_mask=external_evict_mask,
             )
             if diags is not None and d is not None:
                 diags.append(d)
@@ -3251,3 +3289,218 @@ def strict_mid_reexp_mask(
         earlier = cf[:, exclude_sink_frames : f - min_gap, :]
         mid_m[:, f, :] = (cur != prev1) & (cur != prev2) & (earlier == cur.unsqueeze(1)).any(dim=1)
     return mid_m, ch_m & (~mid_m)
+
+
+def strict_distant_only_reexp_mask(
+    clips: torch.Tensor,
+    n_frames: int,
+    patches_per_frame: int = 64,
+    min_gap: int = 24,
+    exclude_sink_frames: int = 2,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Restricted distant-only re-exposure mask (closes recent-window and sink-copy loophole).
+
+    A token `(f, p)` is marked `distant_only` iff:
+      1. `cur != prev1` and `cur != prev2` (no 1-frame A-B-A flicker),
+      2. `cur` previously appeared in `[exclude_sink_frames, f - min_gap)` (distant non-sink memory),
+      3. `cur` NEVER appeared in the entire recent window `[f - min_gap, f)` (closing local-ruler copy), AND
+      4. `cur` NEVER appeared in the sink frames `[0, exclude_sink_frames)` (closing sink copy).
+    """
+    N = clips.shape[0]
+    cf = clips.view(N, n_frames, patches_per_frame)
+    dist_m = torch.zeros((N, n_frames, patches_per_frame), dtype=torch.bool)
+    ch_m = torch.zeros((N, n_frames, patches_per_frame), dtype=torch.bool)
+    ch_m[:, 1:, :] = cf[:, 1:, :] != cf[:, :-1, :]
+    start_f = max(min_gap + exclude_sink_frames + 1, 2)
+    for f in range(start_f, n_frames):
+        cur = cf[:, f, :]
+        prev1 = cf[:, f - 1, :]
+        prev2 = cf[:, f - 2, :]
+        earlier = cf[:, exclude_sink_frames : f - min_gap, :]
+        recent = cf[:, f - min_gap : f, :]
+        in_earlier = (earlier == cur.unsqueeze(1)).any(dim=1)
+        in_recent = (recent == cur.unsqueeze(1)).any(dim=1)
+        if exclude_sink_frames > 0:
+            sinks = cf[:, :exclude_sink_frames, :]
+            in_sink = (sinks == cur.unsqueeze(1)).any(dim=1)
+        else:
+            in_sink = torch.zeros_like(in_earlier)
+        dist_m[:, f, :] = (cur != prev1) & (cur != prev2) & in_earlier & (~in_recent) & (~in_sink)
+    return dist_m, ch_m & (~dist_m)
+
+
+@torch.no_grad()
+def audit_removed_attention_mass(
+    model: VideoWorldModel,
+    idx: torch.Tensor,
+    n_frames: int,
+    evict_gate_threshold: float = 0.05,
+    evict_protect_recent_frames: int = 0,
+    grid_hw: Optional[Tuple[int, int]] = None,
+    action_cond: Optional[torch.Tensor] = None,
+    query_frame_stride: int = 4,
+    query_patch_stride: int = 8,
+) -> Dict[str, Any]:
+    """Exact single-head audit of removed softmax mass `alpha` and output perturbation bound.
+
+    For each layer's archive KV heads (`HelicalMRoPEGQA` or `FoX2TierGQA`), computes exact dense
+    softmax weights at sampled query positions `(f, p)` (default every `query_frame_stride` frames
+    and `query_patch_stride` patches for bounded memory), measures the removed attention mass
+    `alpha = sum_{j in evicted} a_{ij}`, empirical `||y - y_kept||_2`, and the exact analytical
+    upper bound `2 * alpha * max_j ||v_j||_2`.
+    """
+    ghw = grid_hw or model.grid_hw
+    H_p, W_p = ghw
+    P = H_p * W_p
+    B, T = idx.shape
+    device = idx.device
+    assert T == n_frames * P, f"Expected T={n_frames * P}, got {T}"
+
+    x = model.tok_emb(idx)
+    if action_cond is not None:
+        assert model.act_proj is not None
+        a_emb = model.act_proj(action_cond[:, :n_frames, :].to(dtype=x.dtype))
+        a_rep = a_emb.repeat_interleave(P, dim=1)
+        a_next = (
+            model.act_proj(action_cond[:, n_frames : n_frames + 1, :].to(dtype=x.dtype))
+            if action_cond.shape[1] > n_frames
+            else torch.zeros_like(a_emb[:, :1, :])
+        )
+        x = x + torch.cat([a_rep[:, 1:, :], a_next], dim=1)
+
+    tok_fid = torch.arange(n_frames, device=device, dtype=torch.long).repeat_interleave(P)
+    q_frames = list(range(max(2, query_frame_stride), n_frames, max(1, query_frame_stride)))
+    if not q_frames:
+        q_frames = [max(1, n_frames - 1)]
+    q_patches = list(range(0, P, max(1, query_patch_stride)))
+    q_idx = torch.tensor([f * P + p for f in q_frames for p in q_patches], device=device, dtype=torch.long)
+    Q_s = int(q_idx.numel())
+
+    t_pos = torch.arange(n_frames, device=device, dtype=torch.float32).repeat_interleave(P)
+    h_pos = torch.arange(H_p, device=device, dtype=torch.float32).repeat_interleave(W_p).repeat(n_frames)
+    w_pos = torch.arange(W_p, device=device, dtype=torch.float32).repeat(H_p).repeat(n_frames)
+    vis_evictable = torch.zeros((T,), device=device, dtype=torch.bool)
+    if n_frames > 1:
+        vis_evictable[P:T] = True
+
+    all_alphas: List[torch.Tensor] = []
+    all_errs: List[torch.Tensor] = []
+    all_bounds: List[torch.Tensor] = []
+    per_layer: List[Dict[str, float]] = []
+    max_bound_violation = 0.0
+
+    for li, blk in enumerate(model.blocks):
+        h_in = blk.norm1(x)
+        attn = blk.attn
+        if isinstance(attn, HelicalMRoPEGQA):
+            q_raw, k_raw, v_raw, u_tok = attn._project_qkvu(h_in)
+            g_frame, _, g_patch = attn._compute_frame_ticks(
+                u_tok, n_frames, ghw, prev_ema=None, return_patch_g=attn.ar_raster_causal
+            )
+            if attn.ar_raster_causal:
+                zero_pad = torch.zeros_like(g_frame[:, :, :1])
+                c_frame_lag = torch.cumsum(torch.cat([zero_pad, g_frame[:, :, :-1]], dim=-1), dim=-1)
+                c_clock = c_frame_lag.repeat_interleave(P, dim=-1)
+                assert g_patch is not None
+                g_mass = g_patch
+            else:
+                c_clock = torch.cumsum(g_frame, dim=-1).repeat_interleave(P, dim=-1)
+                g_mass = g_frame.repeat_interleave(P, dim=-1)
+            jac_bias = (
+                attn.get_jacobian_betas().view(1, attn.n_kv_heads, 1) * torch.log(g_mass.clamp(min=0.0) + attn.jacobian_eps_buf)
+                if attn.enable_jacobian
+                else None
+            )
+            tok_pos = torch.arange(T, device=device)
+            q_full, k_full, v_in, _ = attn._assemble_dekker_qk_and_rotate_v(
+                q_raw, k_raw, v_raw, c_clock, h_pos, w_pos, token_positions=tok_pos, key_jacobian_bias=jac_bias
+            )
+            n_rul = len(attn.ruler_window_tuple) if (attn.ruler_window_tuple is not None and attn.has_ruler_group) else 0
+            n_mem_kv = attn.n_kv_heads - n_rul
+            G = attn.gqa_groups
+            g_ev = g_mass[:, :n_mem_kv, :]
+            d_head = attn.d_head
+        elif isinstance(attn, FoX2TierGQA):
+            q_raw, k_raw, v_in, u_forget = attn._project_qkvu(h_in)
+            f_tok = F.softplus(-(u_forget.float() + attn.forget_bias.float().view(1, attn.n_mem_kv, 1)))
+            f_cum = torch.cumsum(f_tok, dim=-1)
+            q_full, k_full = attn._assemble_dekker_qk(q_raw, k_raw, f_cum, t_pos, h_pos, w_pos)
+            n_mem_kv = attn.n_mem_kv
+            G = attn.gqa_groups
+            g_ev = (1.0 - torch.exp(-f_tok)).clamp(0.0, 1.0)
+            d_head = attn.d_head
+        else:
+            x, _ = blk(x, n_frames=n_frames, grid_hw=ghw)
+            continue
+
+        ev_tok = (g_ev <= float(evict_gate_threshold)) & vis_evictable.view(1, 1, T)  # (B, n_mem_kv, T)
+        q_sel = q_full[:, : n_mem_kv * G, q_idx, :].float()  # (B, Hq_mem, Q_s, D)
+        k_mem = k_full[:, :n_mem_kv].repeat_interleave(G, dim=1).float()  # (B, Hq_mem, T, D)
+        v_mem = v_in[:, :n_mem_kv].repeat_interleave(G, dim=1).float()  # (B, Hq_mem, T, D)
+
+        scores = torch.matmul(q_sel, k_mem.transpose(-2, -1)) * (1.0 / math.sqrt(float(d_head)))
+        k_idx = torch.arange(T, device=device, dtype=torch.long)
+        causal_sub = q_idx.unsqueeze(1) >= k_idx.unsqueeze(0)  # (Q_s, T)
+        strict_past_sub = (tok_fid[q_idx].unsqueeze(1) - tok_fid.unsqueeze(0)) > int(evict_protect_recent_frames)
+        ev_sub = ev_tok.repeat_interleave(G, dim=1).unsqueeze(2) & strict_past_sub.view(1, 1, Q_s, T)
+        ev_sub = ev_sub & causal_sub.view(1, 1, Q_s, T)
+
+        scores_dense = scores.masked_fill(~causal_sub.view(1, 1, Q_s, T), float("-inf"))
+        probs_dense = F.softmax(scores_dense, dim=-1)  # (B, Hq_mem, Q_s, T)
+        alpha = (probs_dense * ev_sub.to(probs_dense.dtype)).sum(dim=-1)  # (B, Hq_mem, Q_s)
+
+        scores_kept = scores_dense.masked_fill(ev_sub, float("-inf"))
+        probs_kept = F.softmax(scores_kept, dim=-1)
+        y_dense = torch.matmul(probs_dense, v_mem)
+        y_kept = torch.matmul(probs_kept, v_mem)
+        emp_err = torch.linalg.norm(y_dense - y_kept, dim=-1)  # (B, Hq_mem, Q_s)
+
+        # Max ||v_j||_2 over causal prefix up to each sampled query position
+        v_norms = torch.linalg.norm(v_mem, dim=-1)  # (B, Hq_mem, T)
+        v_runmax = torch.cummax(v_norms, dim=-1).values[:, :, q_idx]  # (B, Hq_mem, Q_s)
+        bound = 2.0 * alpha * v_runmax
+        viol = float((emp_err - bound).max().item())
+        max_bound_violation = max(max_bound_violation, viol)
+
+        af = alpha.reshape(-1).cpu()
+        ef = emp_err.reshape(-1).cpu()
+        bf = bound.reshape(-1).cpu()
+        all_alphas.append(af)
+        all_errs.append(ef)
+        all_bounds.append(bf)
+        qs = torch.quantile(af, torch.tensor([0.50, 0.90, 0.95, 0.99])).tolist()
+        per_layer.append(
+            {
+                "layer": li,
+                "evict_frac": round(float(ev_tok.float().mean().item()), 4),
+                "alpha_mean": round(float(af.mean().item()), 6),
+                "alpha_p50": round(float(qs[0]), 6),
+                "alpha_p90": round(float(qs[1]), 6),
+                "alpha_p95": round(float(qs[2]), 6),
+                "alpha_p99": round(float(qs[3]), 6),
+                "alpha_max": round(float(af.max().item()), 6),
+                "emp_err_mean": round(float(ef.mean().item()), 6),
+                "bound_mean": round(float(bf.mean().item()), 6),
+            }
+        )
+        # Advance hidden state with dense forward so layer inputs match dense trajectory
+        x, _ = blk(x, n_frames=n_frames, grid_hw=ghw)
+
+    cat_a = torch.cat(all_alphas) if all_alphas else torch.zeros(1)
+    cat_e = torch.cat(all_errs) if all_errs else torch.zeros(1)
+    cat_b = torch.cat(all_bounds) if all_bounds else torch.zeros(1)
+    gqs = torch.quantile(cat_a, torch.tensor([0.50, 0.90, 0.95, 0.99])).tolist()
+    return {
+        "n_samples": int(cat_a.numel()),
+        "alpha_mean": round(float(cat_a.mean().item()), 6),
+        "alpha_p50": round(float(gqs[0]), 6),
+        "alpha_p90": round(float(gqs[1]), 6),
+        "alpha_p95": round(float(gqs[2]), 6),
+        "alpha_p99": round(float(gqs[3]), 6),
+        "alpha_max": round(float(cat_a.max().item()), 6),
+        "emp_err_mean": round(float(cat_e.mean().item()), 6),
+        "emp_err_p95": round(float(torch.quantile(cat_e, 0.95).item()), 6),
+        "bound_mean": round(float(cat_b.mean().item()), 6),
+        "max_bound_violation": round(max_bound_violation, 8),
+        "per_layer": per_layer,
+    }

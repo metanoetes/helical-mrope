@@ -171,6 +171,13 @@ Yongming Rao, Wenliang Zhao, Benlin Liu, Jiwen Lu, Jie Zhou, and Cho-Jui Hsieh.
 \newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
   2021.
 
+\bibitem{samuel2026tempcache}
+Dvir Samuel, Issar Tzachor, Matan Levy, Michael Green, Gal Chechik, and Rami
+  Ben-Ari.
+\newblock Fast autoregressive video diffusion and world models with temporal
+  cache compression and sparse attention.
+\newblock {\em arXiv preprint arXiv:2602.01801}, 2026.
+
 \bibitem{shah2024flashattention3}
 Jay Shah, Ganesh Bikshandi, Ying Zhang, Vijay Thakkar, Pradeep Ramani, and Tri
   Dao.
@@ -287,6 +294,13 @@ Guangxuan Xiao, Yuandong Tian, Beidi Chen, Song Han, and Mike Lewis.
 \newblock Efficient streaming language models with attention sinks.
 \newblock In {\em International Conference on Learning Representations (ICLR)},
   2024.
+
+\bibitem{xu2026sparseforcing}
+Boxun Xu, Yuming Du, Zichang Liu, Siyu Yang, Ziyang Jiang, Siqi Yan, Rajasi
+  Saha, Albert Pumarola, Wenchen Wang, and Peng Li.
+\newblock Sparse forcing: Native trainable sparse attention for real-time
+  autoregressive diffusion video generation.
+\newblock {\em arXiv preprint arXiv:2604.21221}, 2026.
 
 \bibitem{yan2021videogpt}
 Wilson Yan, Yunzhi Zhang, Pieter Abbeel, and Aravind Srinivas.

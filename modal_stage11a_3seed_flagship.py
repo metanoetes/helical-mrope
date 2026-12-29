@@ -289,9 +289,11 @@ def eval_one_seed(seed: int, steps: int = 3000) -> Dict[str, Any]:
         chunk_bs: int = 32,
     ) -> Tuple[torch.Tensor, float]:
         outs = []
-        last_ret = 1.0
+        tot_live_kv = 0.0
+        tot_dense_kv = 0.0
         for s in range(0, gt_seq.shape[0], chunk_bs):
             e = min(gt_seq.shape[0], s + chunk_bs)
+            n_ch = e - s
             pr = gt_seq[s:e, : pf * 64].to(device=device, dtype=torch.long)
             ab = act_seq[s:e, : pf + gf, :].to(device=device)
             ep_seeds = [base_seed + idx for idx in range(s, e)]
@@ -303,8 +305,9 @@ def eval_one_seed(seed: int, steps: int = 3000) -> Dict[str, Any]:
                     episode_seeds=ep_seeds, return_stats=True, action_cond=ab,
                 )
             outs.append(gtok.cpu())
-            last_ret = float(st["kv_retention_frac"])
-        return torch.cat(outs, dim=0), last_ret
+            tot_live_kv += float(st["mean_live_kv_tokens"]) * float(n_ch)
+            tot_dense_kv += float(st["dense_tokens"]) * float(n_ch)
+        return torch.cat(outs, dim=0), (tot_live_kv / max(1.0, tot_dense_kv))
 
     # Exact Stage 8B-v2 / 9D-1 `rng=2026` episode sets
     val_160 = [e for e in index["episodes"] if e["is_val"] and e["length"] >= 160]
