@@ -1,6 +1,6 @@
 {
   "repo_id": "metanoetes/helical-mrope",
-  "n_uploaded": 30,
+  "n_uploaded": 52,
   "files": [
     {
       "hf_path": "checkpoints/droid_82m_act/jacobian_helical_2tier_w4_s3000_seed42.pt",
@@ -84,19 +84,151 @@
       "hf_path": "checkpoints/droid_82m_act/helical_2tier_w4_s3000_seed42.pt",
       "size_mb": 311.4,
       "sha256": "98041793b3f680266b0a43736e204e726f50257432959b0552ad3d48efdeb2f7",
-      "description": "81.6M Helical (2-tier, beta=0) DROID act-cond 2x2 cell seed 42 (Stage 12A)"
+      "description": "81.6M Helical (2-tier, C=1,D=1,B=0) DROID act-cond seed 42 (Stage 12A/14A)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/helical_2tier_w4_s3000_seed101.pt",
+      "size_mb": 311.4,
+      "sha256": "03c44dd77d04ead48bf4fe5392f3dfd4bb6b13b9fd2f9fc1f83bbb94c96823ee",
+      "description": "81.6M Helical (2-tier, C=1,D=1,B=0) DROID act-cond seed 101 (Stage 14A)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/helical_2tier_w4_s3000_seed202.pt",
+      "size_mb": 311.4,
+      "sha256": "4c09e40a1f1f85b980988a5d391b87ea9b4263fc9084004b3e2b9490fdbccc75",
+      "description": "81.6M Helical (2-tier, C=1,D=1,B=0) DROID act-cond seed 202 (Stage 14A)"
     },
     {
       "hf_path": "checkpoints/droid_82m_act/wallclock_jacobian_2tier_w4_s3000_seed42.pt",
       "size_mb": 311.4,
       "sha256": "c82cf12a6e089c49bc3e82d722826708660c5343e3591f1aaeeefbc6ace3bcbb",
-      "description": "81.6M Wall-Clock Jacobian (2-tier, t=f, beta=1) DROID act-cond 2x2 cell seed 42 (Stage 13C)"
+      "description": "81.6M Wall-Clock Jacobian (2-tier, C=0,D=0,B=1) DROID act-cond seed 42 (Stage 13C/14A)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/wallclock_jacobian_2tier_w4_s3000_seed101.pt",
+      "size_mb": 311.4,
+      "sha256": "cdd7608fd78c93e5b2cd715f918a37fa3688404b8ad3c8fc1aebb8700eb13273",
+      "description": "81.6M Wall-Clock Jacobian (2-tier, C=0,D=0,B=1) DROID act-cond seed 101 (Stage 14A)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/wallclock_jacobian_2tier_w4_s3000_seed202.pt",
+      "size_mb": 311.4,
+      "sha256": "49e388ec014982e4b7f4ac0bf4909ce9766ee48df6a371a06903cb1bf62f0f2a",
+      "description": "81.6M Wall-Clock Jacobian (2-tier, C=0,D=0,B=1) DROID act-cond seed 202 (Stage 14A)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/wallclock_decay_2tier_w4_s3000_seed42.pt",
+      "size_mb": 311.4,
+      "sha256": "757de0cfa2f4aa00d160a6426d88ad97a3b16d6e46135a92072a304258825b9a",
+      "description": "81.6M Wall-Clock + Dekker Decay (2-tier, C=0,D=1,B=0) DROID act-cond seed 42 (Stage 14A)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/wallclock_decay_2tier_w4_s3000_seed101.pt",
+      "size_mb": 311.4,
+      "sha256": "7e1136f56ded400b3b5ff0b94874ac125ab0f19f61fa7e8cfbfe2df90bc8e4c0",
+      "description": "81.6M Wall-Clock + Dekker Decay (2-tier, C=0,D=1,B=0) DROID act-cond seed 101 (Stage 14A)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/wallclock_decay_2tier_w4_s3000_seed202.pt",
+      "size_mb": 311.4,
+      "sha256": "b23eb3461d5fbaabc42632201dc1e3e5131ec1465bc11af30da9b2d3094854e9",
+      "description": "81.6M Wall-Clock + Dekker Decay (2-tier, C=0,D=1,B=0) DROID act-cond seed 202 (Stage 14A)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/wallclock_decay_jacobian_2tier_w4_s3000_seed42.pt",
+      "size_mb": 311.41,
+      "sha256": "cfeafd4650645e5c493e6cfb75056705130c44c5abbe72760e2db604d4ec49a2",
+      "description": "81.6M Wall-Clock + Decay + Bias (2-tier, C=0,D=1,B=1) DROID act-cond seed 42 (Stage 14A)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/wallclock_decay_jacobian_2tier_w4_s3000_seed101.pt",
+      "size_mb": 311.41,
+      "sha256": "627b2877a25cb1a52a7a57b150d5319de2bb7398849a44f68c2891c3f344c5a4",
+      "description": "81.6M Wall-Clock + Decay + Bias (2-tier, C=0,D=1,B=1) DROID act-cond seed 101 (Stage 14A)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/wallclock_decay_jacobian_2tier_w4_s3000_seed202.pt",
+      "size_mb": 311.41,
+      "sha256": "af51b2c85d2c50aea6f1dc41b5e2f567483df7cb8a46a2d643edd3c690ff6f15",
+      "description": "81.6M Wall-Clock + Decay + Bias (2-tier, C=0,D=1,B=1) DROID act-cond seed 202 (Stage 14A)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/helical_nodecay_2tier_w4_s3000_seed42.pt",
+      "size_mb": 311.4,
+      "sha256": "9976c6b470cbcc6bced5cdced174ad4d46270cc4e58846f7c3f8fcad13c52a1d",
+      "description": "81.6M Helical No-Decay (2-tier, C=1,D=0,B=0) DROID act-cond seed 42 (Stage 14A)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/helical_nodecay_2tier_w4_s3000_seed101.pt",
+      "size_mb": 311.4,
+      "sha256": "d27ef0a54da4d429b4ccb42c56af1d4b228fb71c642d36d0b34ba113f1c39cf1",
+      "description": "81.6M Helical No-Decay (2-tier, C=1,D=0,B=0) DROID act-cond seed 101 (Stage 14A)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/helical_nodecay_2tier_w4_s3000_seed202.pt",
+      "size_mb": 311.4,
+      "sha256": "5997cb2b7de193f8e41c0f7adb5bd79ffac93908f9d582be0b58e3f31fd40353",
+      "description": "81.6M Helical No-Decay (2-tier, C=1,D=0,B=0) DROID act-cond seed 202 (Stage 14A)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/jacobian_nodecay_2tier_w4_s3000_seed42.pt",
+      "size_mb": 311.4,
+      "sha256": "0c303e9f519512886149397508db8944f1cbe8dbceb506b0d953313a7e6008eb",
+      "description": "81.6M Jacobian No-Decay (2-tier, C=1,D=0,B=1, lambda=0) DROID act-cond seed 42 (Stage 14A)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/jacobian_nodecay_2tier_w4_s3000_seed101.pt",
+      "size_mb": 311.4,
+      "sha256": "33cba8230dac526f254a7dc5184e4b758e0345c033f85a459d5c614d8d5d59e6",
+      "description": "81.6M Jacobian No-Decay (2-tier, C=1,D=0,B=1, lambda=0) DROID act-cond seed 101 (Stage 14A)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/jacobian_nodecay_2tier_w4_s3000_seed202.pt",
+      "size_mb": 311.4,
+      "sha256": "e5d8ef653eac665f5683627c6f5da41e8e5cf75b514454aa2c76e6117e3d60a6",
+      "description": "81.6M Jacobian No-Decay (2-tier, C=1,D=0,B=1, lambda=0) DROID act-cond seed 202 (Stage 14A)"
     },
     {
       "hf_path": "checkpoints/droid_82m_act/naive_helical_mean_rot_s3000_seed42.pt",
       "size_mb": 311.4,
       "sha256": "61186fa8de643dc269f0ee587ea37544a7d04874063470d177f8192266923607",
       "description": "81.6M Helical (1-tier) DROID act-cond seed 42"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_cmd_act/standard_mrope_2tier_w4_s3000_seed42.pt",
+      "size_mb": 312.51,
+      "sha256": "40bd60558fd206d92e33805c9a92661aea1c2d58d55262abb5079587ed66b6ad",
+      "description": "81.9M M-RoPE (2-tier) strictly command-conditioned DROID seed 42 (Stage 14C)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_cmd_act/standard_mrope_2tier_w4_s3000_seed101.pt",
+      "size_mb": 312.51,
+      "sha256": "3bb33aaddb08c022080a3b4121ab31394562e0bbff570e8e28c7f738e4cc6585",
+      "description": "81.9M M-RoPE (2-tier) strictly command-conditioned DROID seed 101 (Stage 14C)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_cmd_act/standard_mrope_2tier_w4_s3000_seed202.pt",
+      "size_mb": 312.51,
+      "sha256": "2dabfd36a0351def06e3245cf213ca13a5032f773ed6cf5bda94b850f78c94ca",
+      "description": "81.9M M-RoPE (2-tier) strictly command-conditioned DROID seed 202 (Stage 14C)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_cmd_act/jacobian_helical_2tier_w4_s3000_seed42.pt",
+      "size_mb": 311.4,
+      "sha256": "f0cc62ceae5e3bfd058789ab35c439b507fb614295029196ff6337c8413b5d81",
+      "description": "81.6M Jacobian (2-tier) strictly command-conditioned DROID seed 42 (Stage 14C)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_cmd_act/jacobian_helical_2tier_w4_s3000_seed101.pt",
+      "size_mb": 311.4,
+      "sha256": "44d08d5176c76ac0e3dff06b68398d96ee1bff4d9ca1fbb66ddb9a1558d26c74",
+      "description": "81.6M Jacobian (2-tier) strictly command-conditioned DROID seed 101 (Stage 14C)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_cmd_act/jacobian_helical_2tier_w4_s3000_seed202.pt",
+      "size_mb": 311.4,
+      "sha256": "8eb1f440963d59eb7cf45ccd22851cdb2a0c09a2c658a4a69e78a9769a9549ec",
+      "description": "81.6M Jacobian (2-tier) strictly command-conditioned DROID seed 202 (Stage 14C)"
     },
     {
       "hf_path": "checkpoints/droid_256px/jacobian_helical_2tier_w4_lossgated_s3600_seed42.pt",

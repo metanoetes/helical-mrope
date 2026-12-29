@@ -33,7 +33,13 @@ def _sha256(path: Path) -> str:
 
 def _infer_arm_from_filename(name: str) -> str:
     for arm in (
+        "wallclock_decay_jacobian_2tier_w4",
+        "wallclock_jacobian_2tier_w4",
+        "wallclock_decay_2tier_w4",
         "jacobian_helical_2tier_w4",
+        "jacobian_nodecay_2tier_w4",
+        "helical_nodecay_2tier_w4",
+        "helical_2tier_w4",
         "standard_mrope_2tier_w4",
         "standard_mrope_w2ruler",
         "naive_helical_mean_rot",
@@ -90,7 +96,7 @@ def main() -> None:
         action_dim=action_dim,
     )
     m.load_state_dict(sd, strict=True)
-    if arm.startswith("jacobian_"):
+    if "jacobian" in arm:
         m.set_jacobian_eps(1e-4)
     m = m.to(args.device).eval()
     print(f"[verify_hf_checkpoint] Loaded {arm} ({sum(p.numel() for p in m.parameters()):,} params, L={n_layers}, d={d_model}, V={vocab_size}, action_dim={action_dim}) on {args.device}")
@@ -107,7 +113,7 @@ def main() -> None:
     print(f"[verify_hf_checkpoint] Intra-frame future-patch leak: {leak:.6f}")
     assert leak == 0.0
 
-    if arm == "jacobian_helical_2tier_w4":
+    if arm in ("jacobian_helical_2tier_w4", "jacobian_nodecay_2tier_w4"):
         with torch.no_grad():
             l_masked, _ = m(toks, n_frames=4, evict_gate_threshold=0.05, evict_protect_recent_frames=0, action_cond=act)
             l_phys, _ = m.prefill_compacted_cache(

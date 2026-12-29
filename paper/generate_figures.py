@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Generate all 7 publication-grade, print-readable vector figures for Helical M-RoPE
-directly from verified Phase 0-3 raw JSON & PNG artifacts (zero quarantined metrics,
-zero hard-coded synthetic data, zero machine-specific paths).
+"""Generate all 8 publication-grade, print-readable vector figures for Helical M-RoPE
+directly from verified Phase 0-3 and Stage 14 raw JSON & PNG artifacts (zero quarantined
+metrics, zero hard-coded synthetic data, zero machine-specific paths).
 
 Canvas widths are tuned to 8.0-8.8 in (vs. 6.66 in LaTeX textwidth, ~0.8x scale)
 with 8.5-10.5 pt typography so every printed label renders >= 6.8-8.5 pt.
@@ -103,7 +103,7 @@ def build_fig1_method_jacobian():
         "Raster-Causal 2D+T Stream  (0.000000 future-patch leak)",
         [
             r"Patch EMA: $g_{f,p,k}=\tanh(\kappa_k\mathrm{ReLU}(\nu_{f,p,k}-\tau_k))$ ($\phi_k{=}0$ on archive; $S_{-1}{=}\mathbf{0}$)",
-            r"1-frame-lagged clock: $C_{f,k}=\sum_{t<f} g_{t,k}$  (mean pool $\Rightarrow$ pre-$\tanh$ $1/K$ FPS-linear)",
+            r"1-frame-lagged clock: $C_{f,k}=\sum_{t<f} g_{t,k}$  (mean pool: $1/K$ linear on sparse patch events)",
         ],
         fc="#F1F5F9", ec="#475569", fs_t=7.7, fs_b=6.65)
 
@@ -486,7 +486,7 @@ def build_fig4_rollouts_pareto():
 
 
 def build_fig5_qualitative_flagship():
-    """Fig 5A (Gate #10 Primary Visual Proof!): 5 fps 3.2s Zero-Action Pause64 Resumption (Stage 9D-1 ep0)."""
+    """Fig 5A: 5 fps 3.2s Zero-Action Pause64 Resumption diagnostic (Stage 9D-1 ep0)."""
     src = RESULTS / "rollout_visuals_stage9d1" / "stage9d1_5fps_pause64_3p2s_ep0.png"
     arr = np.array(Image.open(src).convert("RGB"))
 
@@ -666,6 +666,184 @@ def build_fig6_systems_roofline():
     print("Saved", out)
 
 
+def build_fig7_stage14_factorial_dedup_cmd():
+    """Fig 7 (Stage 14): (A) 3-Seed 2x2x2 Factorial Decoupling (Clock x Decay x Bias);
+    (B) Active 144f KV vs. Pure DistOnly NLL: Approximate Perceptual Frame Dedup vs. Patch-Level Jacobian;
+    (C) Realized-State vs. Strictly Command-Conditioned DROID Transfer (3 seeds)."""
+    s14a = load_json("stage14a_2x2x2_factorial.json")
+    s14b = load_json("stage14b_dedup_and_flow.json")
+    s14c = load_json("stage14c_cmd_action.json")
+    s12a = load_json("stage12a_memory_and_robustness.json")
+    seeds = ["42", "101", "202"]
+
+    fig, axes = plt.subplots(1, 3, figsize=(8.8, 3.45), gridspec_kw={"width_ratios": [1.08, 1.05, 1.05]})
+
+    # --- Panel A: 3-Seed 2x2x2 Factorial (Clock x Bias grouped, Decay=0 vs Decay=1 paired) ---
+    ax = axes[0]
+    pairs = [
+        ("Wall-Clk\nNo Bias", "standard_mrope_2tier_w4", "wallclock_decay_2tier_w4"),
+        ("Wall-Clk\n+ Bias", "wallclock_jacobian_2tier_w4", "wallclock_decay_jacobian_2tier_w4"),
+        ("Event-Clk\nNo Bias", "helical_nodecay_2tier_w4", "helical_2tier_w4"),
+        ("Event-Clk\n+ Bias", "jacobian_nodecay_2tier_w4", "jacobian_helical_2tier_w4"),
+    ]
+    x = np.arange(len(pairs))
+    w = 0.36
+    d0_m, d0_s, d1_m, d1_s = [], [], [], []
+    for _, a0, a1 in pairs:
+        m0, sd0 = mean_sd([s14a["seeds"][s]["arms"][a0]["tf_dense"]["f144_ov"] for s in seeds])
+        m1, sd1 = mean_sd([s14a["seeds"][s]["arms"][a1]["tf_dense"]["f144_ov"] for s in seeds])
+        d0_m.append(m0); d0_s.append(sd0)
+        d1_m.append(m1); d1_s.append(sd1)
+
+    cols0 = [C_2T, "#DC2626", C_NAIVE, C_JAC_EV]
+    cols1 = [C_W2, "#F87171", "#38BDF8", C_JAC]
+    b0 = ax.bar(x - w / 2 - 0.015, d0_m, yerr=d0_s, capsize=2.5, width=w,
+                color=cols0, edgecolor="#0F172A", lw=0.6, label=r"No Decay ($\lambda{=}0$)")
+    b1 = ax.bar(x + w / 2 + 0.015, d1_m, yerr=d1_s, capsize=2.5, width=w,
+                color=cols1, edgecolor="#0F172A", lw=0.6, hatch="//", label=r"With Decay ($\lambda{>}0$)")
+
+    # Annotate key eviction KL & DistOnly insight cleanly with zero overlap
+    ax.text(1.0, max(d0_m[1] + d0_s[1], d1_m[1] + d1_s[1]) + 0.05,
+            "OOD collapse\nKL .049–.071", ha="center", va="bottom", fontsize=6.4,
+            color="#991B1B", fontweight="bold")
+    ax.annotate("Evict fails\nKL .093–.098\nDist 3.93–3.97",
+                xy=(2.0, max(d0_m[2] + d0_s[2], d1_m[2] + d1_s[2]) + 0.02),
+                xytext=(2.12, 1.44), ha="center", va="bottom",
+                fontsize=6.1, color="#075985",
+                arrowprops=dict(arrowstyle="-|>", color="#0284C7", lw=0.75))
+    ax.annotate("Lossless evict\nKL .00033–.00037\nDist 3.63 / 3.69",
+                xy=(3.0, max(d0_m[3] + d0_s[3], d1_m[3] + d1_s[3]) + 0.02),
+                xytext=(2.95, 1.88), ha="center", va="bottom",
+                fontsize=6.2, color="#0F766E", fontweight="bold",
+                arrowprops=dict(arrowstyle="-|>", color="#0F766E", lw=0.85))
+
+    ax.set_ylim(0.95, 2.66)
+    ax.set_xticks(x)
+    ax.set_xticklabels([p[0] for p in pairs], fontsize=6.9)
+    ax.set_ylabel("144f Overall NLL (3s mean±SD) ↓", fontsize=8.0)
+    ax.set_title("(A) 3-Seed 2×2×2 Factorial", fontsize=8.9)
+    h_leg = [
+        patches.Patch(facecolor="#94A3B8", edgecolor="#0F172A", lw=0.5, label=r"$\lambda{=}0$ (No Decay)"),
+        patches.Patch(facecolor="#94A3B8", edgecolor="#0F172A", lw=0.5, hatch="//", label=r"$\lambda{>}0$ (Dekker)"),
+    ]
+    ax.legend(handles=h_leg, loc="upper right", fontsize=6.2, frameon=True, framealpha=0.95, handletextpad=0.35)
+
+    # --- Panel B: Active 144f KV % vs Pure DistOnly NLL (Perceptual Dedup vs Patch-Level Jacobian) ---
+    ax = axes[1]
+
+    def _dedup_pt(cfg):
+        kv = float(np.mean([s14b["seeds"][s]["frame_dedup_on_mrope"][cfg]["active_144f"]["live_kv_pct"] for s in seeds]))
+        dn = float(np.mean([s14b["seeds"][s]["frame_dedup_on_mrope"][cfg]["active_144f"]["distant_only_reexp"] for s in seeds]))
+        return kv, dn
+
+    # Curves for frame-dedup families
+    l1_pts = [_dedup_pt(c) for c in ["percept_l1_0p015", "percept_l1_0p025", "percept_l1_0p040"]]
+    dino_pts = [_dedup_pt(c) for c in ["percept_dino_cos_0p015", "percept_dino_cos_0p035"]]
+    vq_pts = [_dedup_pt(c) for c in ["vq_frac_0p20", "vq_frac_0p45"]]
+    ex_pt = _dedup_pt("exact_frame_skip")
+
+    ax.plot([p[0] for p in l1_pts], [p[1] for p in l1_pts], "-o", color="#D97706", lw=1.6, ms=4.5, label="PerceptL1")
+    ax.plot([p[0] for p in dino_pts], [p[1] for p in dino_pts], "-^", color="#A855F7", lw=1.6, ms=4.8, label="DINO-Cos")
+    ax.plot([p[0] for p in vq_pts], [p[1] for p in vq_pts], "-s", color="#64748B", lw=1.6, ms=4.5, label="VQFrac")
+    ax.scatter([ex_pt[0]], [ex_pt[1]], color=C_2T, marker="X", s=46, zorder=5, label="ExactSkip")
+
+    # Stage 12A Sink+W and PatchChangeEvict
+    sw_dist = float(np.mean([s12a["seeds"][s]["arms"]["standard_mrope_2tier_w4"]["tf_144f_sink2_w22"]["distant_only_reexp"] for s in seeds]))
+    sw_kv = float(np.mean([s12a["seeds"][s]["arms"]["standard_mrope_2tier_w4"]["tf_144f_sink2_w22"]["ret"] * 100.0 for s in seeds]))
+    pc_dist = float(np.mean([s12a["seeds"][s]["arms"]["standard_mrope_2tier_w4"]["tf_144f_patch_change_evict"]["distant_only_reexp"] for s in seeds]))
+    pc_kv = float(np.mean([s12a["seeds"][s]["arms"]["standard_mrope_2tier_w4"]["tf_144f_patch_change_evict"]["ret"] * 100.0 for s in seeds]))
+    ax.scatter([sw_kv], [sw_dist], color="#EF4444", marker="v", s=52, edgecolor="#0F172A", lw=0.5, zorder=5, label="Sink+W")
+    ax.scatter([pc_kv], [pc_dist], color="#0284C7", marker="P", s=56, edgecolor="#0F172A", lw=0.5, zorder=5, label="PatchChg")
+
+    # Stage 14A Jacobian (1,1,1) & (1,0,1)
+    j111_kv = float(np.mean([s14a["seeds"][s]["arms"]["jacobian_helical_2tier_w4"]["tf_144f_evict_tau0005"]["ret"] * 100 for s in seeds]))
+    j111_dn = float(np.mean([s14a["seeds"][s]["arms"]["jacobian_helical_2tier_w4"]["tf_144f_evict_tau0005"]["distant_only_reexp"] for s in seeds]))
+    j101_kv = float(np.mean([s14a["seeds"][s]["arms"]["jacobian_nodecay_2tier_w4"]["tf_144f_evict_tau0005"]["ret"] * 100 for s in seeds]))
+    j101_dn = float(np.mean([s14a["seeds"][s]["arms"]["jacobian_nodecay_2tier_w4"]["tf_144f_evict_tau0005"]["distant_only_reexp"] for s in seeds]))
+    ax.scatter([j111_kv], [j111_dn], color=C_JAC, marker="D", s=62, edgecolor="#0F172A", lw=0.6, zorder=6, label="Jac (1,1,1)")
+    ax.scatter([j101_kv], [j101_dn], color=C_JAC_EV, marker="*", s=125, edgecolor="#0F172A", lw=0.6, zorder=7, label="Jac (1,0,1)")
+
+    ax.annotate("VQFrac .45\n(NatP FVD 95.0)", xy=vq_pts[1], xytext=(21.0, 4.02),
+                fontsize=6.1, color="#475569", arrowprops=dict(arrowstyle="-", color="#94A3B8", lw=0.65))
+    ax.annotate("Patch-level Pareto\n(13% KV, Dist 3.63–3.70)", xy=(j101_kv + 1.0, j101_dn + 0.01), xytext=(22.5, 3.60),
+                fontsize=6.4, fontweight="bold", color="#0F766E",
+                arrowprops=dict(arrowstyle="-|>", color="#0F766E", lw=0.85))
+
+    ax.set_xlim(5.0, 56.0)
+    ax.set_ylim(3.52, 4.92)
+    ax.set_xlabel("Active 144f Live KV Cache (%)  ↓", fontsize=8.0)
+    ax.set_ylabel("Pure DistOnly NLL (nats)  ↓", fontsize=8.0)
+    ax.set_title("(B) Frame Dedup vs. Patch Evict", fontsize=8.9)
+    ax.legend(loc="upper right", ncol=2, fontsize=5.7, frameon=True, framealpha=0.95,
+              handletextpad=0.28, columnspacing=0.65, labelspacing=0.22)
+
+    # --- Panel C: Realized-State vs. Strictly Command-Conditioned DROID Transfer (3 seeds) ---
+    ax = axes[2]
+    groups = ["Realized\nNatPause", "Command\nNatPause", "Realized\nExactP64", "Command\nExactP64"]
+    xc = np.arange(len(groups)) * 1.15
+    wc = 0.27
+
+    def _fvd_14b(spec, suite):
+        return mean_sd([s14b["seeds"][s]["core_arms"][spec][suite]["fvd_r2plus1d18"] for s in seeds])
+
+    def _fvd_14c(arm, key):
+        return mean_sd([s14c["seeds"][s]["arms"][arm][key]["fvd_r2plus1d18"] for s in seeds])
+
+    mr_vals = [
+        _fvd_14b("mrope_dense", "natural_pause"),
+        _fvd_14c("standard_mrope_2tier_w4", "natural_pause_dense"),
+        _fvd_14b("mrope_dense", "exact_pause64"),
+        _fvd_14c("standard_mrope_2tier_w4", "exact_pause64_dense"),
+    ]
+    sw_vals = [
+        _fvd_14b("mrope_sink2_w22", "natural_pause"),
+        _fvd_14c("standard_mrope_2tier_w4", "natural_pause_sink2_w22"),
+        _fvd_14b("mrope_sink2_w22", "exact_pause64"),
+        _fvd_14c("standard_mrope_2tier_w4", "exact_pause64_sink2_w22"),
+    ]
+    jc_vals = [
+        _fvd_14b("jacobian_evict_tau0005", "natural_pause"),
+        _fvd_14c("jacobian_helical_2tier_w4", "natural_pause_evict_tau0005"),
+        _fvd_14b("jacobian_evict_tau0005", "exact_pause64"),
+        _fvd_14c("jacobian_helical_2tier_w4", "exact_pause64_evict_tau0005"),
+    ]
+
+    ax.bar(xc - wc, [m for m, _ in mr_vals], yerr=[s for _, s in mr_vals], capsize=2.2,
+           width=wc, color=C_2T, edgecolor="#0F172A", lw=0.55, label="M-RoPE (2-tier)")
+    ax.bar(xc, [m for m, _ in sw_vals], yerr=[s for _, s in sw_vals], capsize=2.2,
+           width=wc, color=C_SINK, edgecolor="#0F172A", lw=0.55, label="M-RoPE+Sink+W")
+    ax.bar(xc + wc, [m for m, _ in jc_vals], yerr=[s for _, s in jc_vals], capsize=2.2,
+           width=wc, color=C_JAC_EV, edgecolor="#0F172A", lw=0.55, label=r"Jac Evict ($\tau{=}.005$)")
+
+    # Annotate exact freezes & RAFT acc60 gain cleanly with zero collision
+    ax.annotate("+6.7pp\nacc60", xy=(xc[1] + wc, jc_vals[1][0] + jc_vals[1][1] + 0.8),
+                xytext=(xc[1] - 0.02, 115.0), ha="center", va="bottom",
+                fontsize=6.0, fontweight="bold", color="#0F766E",
+                arrowprops=dict(arrowstyle="-|>", color="#0F766E", lw=0.75))
+    ax.text(xc[2] + wc, jc_vals[2][0] - 10.5, "0/96\nfrz", ha="center", va="center",
+            fontsize=5.9, fontweight="bold", color="white")
+    ax.text(xc[3] + wc, jc_vals[3][0] - 10.5, "0/96\nfrz", ha="center", va="center",
+            fontsize=5.9, fontweight="bold", color="white")
+    ax.text(xc[2] - wc, mr_vals[2][0] + mr_vals[2][1] + 2.0, "60/96", ha="center", va="bottom",
+            fontsize=6.0, color="#991B1B", fontweight="bold")
+    ax.text(xc[3] - wc, mr_vals[3][0] + mr_vals[3][1] + 2.0, "67/96", ha="center", va="bottom",
+            fontsize=6.0, color="#991B1B", fontweight="bold")
+
+    ax.set_xlim(-0.55, xc[-1] + 0.60)
+    ax.set_ylim(55, 166)
+    ax.set_xticks(xc)
+    ax.set_xticklabels(groups, fontsize=6.9)
+    ax.set_ylabel("K400 R(2+1)D-18 FVD (3s) ↓", fontsize=8.0)
+    ax.set_title("(C) Realized vs. Command-Cond.", fontsize=8.9)
+    ax.legend(loc="upper left", fontsize=6.1, frameon=True, framealpha=0.95, handletextpad=0.35, labelspacing=0.2)
+
+    plt.tight_layout(w_pad=0.85)
+    out = FIG_DIR / "fig7_stage14_factorial_dedup_cmd.pdf"
+    fig.savefig(out, bbox_inches="tight")
+    plt.close(fig)
+    print("Saved", out)
+
+
 if __name__ == "__main__":
     # Remove retired quarantined Stage 7C JEDi figure if present
     stale = FIG_DIR / "fig4_rollouts_jedi.pdf"
@@ -678,4 +856,5 @@ if __name__ == "__main__":
     build_fig5_qualitative_flagship()
     build_fig5b_qualitative_berkeley()
     build_fig6_systems_roofline()
-    print("ALL 7 GATE-10 VERIFIED VECTOR FIGURES GENERATED SUCCESSFULLY.")
+    build_fig7_stage14_factorial_dedup_cmd()
+    print("ALL 8 VERIFIED VECTOR FIGURES GENERATED SUCCESSFULLY.")

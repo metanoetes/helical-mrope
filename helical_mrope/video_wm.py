@@ -43,6 +43,10 @@ VIDEO_WM_ARMS: Tuple[str, ...] = (
     "helical_2tier_w4",
     "jacobian_helical_2tier_w4",
     "wallclock_jacobian_2tier_w4",
+    "wallclock_decay_2tier_w4",
+    "wallclock_decay_jacobian_2tier_w4",
+    "helical_nodecay_2tier_w4",
+    "jacobian_nodecay_2tier_w4",
     "standard_mrope_2tier_w4",
     "fox_dekker_2tier_w4",
     "ema_fox_2tier_w4",
@@ -932,6 +936,10 @@ class VideoWMBlock(nn.Module):
             "helical_2tier_w4",
             "jacobian_helical_2tier_w4",
             "wallclock_jacobian_2tier_w4",
+            "wallclock_decay_2tier_w4",
+            "wallclock_decay_jacobian_2tier_w4",
+            "helical_nodecay_2tier_w4",
+            "jacobian_nodecay_2tier_w4",
             "ema_fox_2tier_w4",
         ):
             is_v2_tnope = arm in ("naive_helical_v2", "jacobian_helical_v2", "jacobian_helical_v2_multiscale")
@@ -940,6 +948,10 @@ class VideoWMBlock(nn.Module):
                 "helical_2tier_w4",
                 "jacobian_helical_2tier_w4",
                 "wallclock_jacobian_2tier_w4",
+                "wallclock_decay_2tier_w4",
+                "wallclock_decay_jacobian_2tier_w4",
+                "helical_nodecay_2tier_w4",
+                "jacobian_nodecay_2tier_w4",
                 "ema_fox_2tier_w4",
             )
             eff_pool = "mean" if use_mean else slot_pool_mode
@@ -947,9 +959,26 @@ class VideoWMBlock(nn.Module):
                 "helical_2tier_w4",
                 "jacobian_helical_2tier_w4",
                 "wallclock_jacobian_2tier_w4",
+                "wallclock_decay_2tier_w4",
+                "wallclock_decay_jacobian_2tier_w4",
+                "helical_nodecay_2tier_w4",
+                "jacobian_nodecay_2tier_w4",
                 "ema_fox_2tier_w4",
             )
-            is_wc_jac = arm == "wallclock_jacobian_2tier_w4"
+            is_wc_coord = arm in (
+                "wallclock_jacobian_2tier_w4",
+                "wallclock_decay_2tier_w4",
+                "wallclock_decay_jacobian_2tier_w4",
+            )
+            is_no_decay = arm in (
+                "wallclock_jacobian_2tier_w4",
+                "helical_nodecay_2tier_w4",
+                "jacobian_nodecay_2tier_w4",
+            )
+            has_jac_bias = (
+                arm.startswith("jacobian_")
+                or arm in ("wallclock_jacobian_2tier_w4", "wallclock_decay_jacobian_2tier_w4")
+            )
             hel_sec = (6, 12, 12) if d_head == 64 else (22, 20, 20)
             self.attn = HelicalMRoPEGQA(
                 d_model=d_model,
@@ -968,15 +997,15 @@ class VideoWMBlock(nn.Module):
                 has_ruler_group=True,
                 ruler_window_frames=(4, 2) if is_2tier else ruler_window_frames,
                 init_ruler_eps=0.85,
-                enable_jacobian=(arm.startswith("jacobian_") or is_wc_jac),
+                enable_jacobian=has_jac_bias,
                 jacobian_eps=1e-4,
                 init_jacobian_beta=1.0,
                 jacobian_beta_mode="fixed",
                 ar_raster_causal=True,
                 vault_t_nope=is_v2_tnope,
                 mem_t_nope=(arm == "ema_fox_2tier_w4"),
-                wallclock_t_coord=is_wc_jac,
-                disable_dekker_decay=is_wc_jac,
+                wallclock_t_coord=is_wc_coord,
+                disable_dekker_decay=is_no_decay,
                 multiscale_jacobian_group=(n_kv_heads - 2) if arm.endswith("_multiscale") else None,
             )
         elif arm == "fox_dekker_2tier_w4":
@@ -1086,6 +1115,10 @@ class VideoWorldModel(nn.Module):
         "helical_2tier_w4": 1568,
         "jacobian_helical_2tier_w4": 1568,
         "wallclock_jacobian_2tier_w4": 1568,
+        "wallclock_decay_2tier_w4": 1568,
+        "wallclock_decay_jacobian_2tier_w4": 1568,
+        "helical_nodecay_2tier_w4": 1568,
+        "jacobian_nodecay_2tier_w4": 1568,
         "standard_mrope_2tier_w4": 1600,
         "fox_dekker_2tier_w4": 1616,
         "ema_fox_2tier_w4": 1568,
@@ -1108,6 +1141,10 @@ class VideoWorldModel(nn.Module):
         "helical_2tier_w4": 2016,
         "jacobian_helical_2tier_w4": 2016,
         "wallclock_jacobian_2tier_w4": 2016,
+        "wallclock_decay_2tier_w4": 2016,
+        "wallclock_decay_jacobian_2tier_w4": 2016,
+        "helical_nodecay_2tier_w4": 2016,
+        "jacobian_nodecay_2tier_w4": 2016,
         "standard_mrope_2tier_w4": 2048,
         "fox_dekker_2tier_w4": 2064,
         "ema_fox_2tier_w4": 2016,
@@ -1130,6 +1167,10 @@ class VideoWorldModel(nn.Module):
         "helical_2tier_w4": 2784,
         "jacobian_helical_2tier_w4": 2784,
         "wallclock_jacobian_2tier_w4": 2784,
+        "wallclock_decay_2tier_w4": 2784,
+        "wallclock_decay_jacobian_2tier_w4": 2784,
+        "helical_nodecay_2tier_w4": 2784,
+        "jacobian_nodecay_2tier_w4": 2784,
         "standard_mrope_2tier_w4": 2816,
         "fox_dekker_2tier_w4": 2832,
         "ema_fox_2tier_w4": 2784,
