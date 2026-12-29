@@ -99,6 +99,12 @@ Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody~Hao Yu,
 \newblock In {\em ACM SIGOPS Symposium on Operating Systems Principles (SOSP)},
   2023.
 
+\bibitem{li2026packcache}
+Kunyang Li, Mubarak Shah, and Yuzhang Shang.
+\newblock {PackCache}: A training-free acceleration method for unified
+  autoregressive video generation via compact {KV}-cache.
+\newblock {\em arXiv preprint arXiv:2601.04359}, 2026.
+
 \bibitem{li2024vidtome}
 Xirui Li, Chao Ma, Xiaokang Yang, and Ming-Hsuan Yang.
 \newblock {VidToMe}: Video token merging for zero-shot video editing.
@@ -124,6 +130,13 @@ Zhixuan Lin, Evgenii Nikishin, Xu~Owen He, and Aaron Courville.
 \newblock Forgetting transformer: Softmax attention with a forget gate.
 \newblock In {\em International Conference on Learning Representations (ICLR)},
   2025.
+
+\bibitem{liu2026rar}
+Yaoyang Liu, Dongyu Yan, Yihua Du, Shengju Qian, Zeke Xie, Xin Wang, Ying-Cong
+  Chen, and Long Chen.
+\newblock {RAR}: Rate-adaptive rollout for time-consistent interactive world
+  models.
+\newblock {\em arXiv preprint arXiv:2610.16302}, 2026.
 
 \bibitem{liu2023scissorhands}
 Zichang Liu, Aditya Desai, Fangshuo Liao, Weitao Wang, Victor Xie, Zhaozhuo Xu,

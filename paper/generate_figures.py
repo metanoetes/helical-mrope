@@ -103,7 +103,7 @@ def build_fig1_method_jacobian():
         "Raster-Causal 2D+T Stream  (0.000000 future-patch leak)",
         [
             r"Patch EMA: $g_{f,p,k}=\tanh(\kappa_k\mathrm{ReLU}(\nu_{f,p,k}-\tau_k))$ ($\phi_k{=}0$ on archive; $S_{-1}{=}\mathbf{0}$)",
-            r"1-frame-lagged clock: $C_{f,k}=\sum_{t<f} g_{t,k}$  (mean pool $\Rightarrow$ exact $1/K$ FPS-linear)",
+            r"1-frame-lagged clock: $C_{f,k}=\sum_{t<f} g_{t,k}$  (mean pool $\Rightarrow$ pre-$\tanh$ $1/K$ FPS-linear)",
         ],
         fc="#F1F5F9", ec="#475569", fs_t=7.7, fs_b=6.65)
 
@@ -141,7 +141,7 @@ def build_fig1_method_jacobian():
         [
             "Write-once immutable KV cache",
             r"Zero $O(T^2)$ mask at decode",
-            "1.53×–2.15× contig (1.97×–2.70× sim)",
+            "1.69×–2.91× exact CG (0 clamps)",
         ],
         fc="#F8FAFC", ec="#334155", tc="#0F172A", fs_t=7.5, fs_b=6.45)
 
@@ -578,59 +578,47 @@ def build_fig5b_qualitative_berkeley():
 
 
 def build_fig6_systems_roofline():
-    """Fig 6: Real Trained-Weight H100 Inductor+CUDAGraph Decode Speedup (82M & Real Trained 197M!),
-    VRAM Compression, & 65.5k Hybrid FP8+BF16 Audit."""
-    cg = load_json("stage7_micropatch_inductor_cg.json")
-    s9d2 = load_json("stage9d2_197m_closure.json")["part2_trained_197m_inductor_cg"]
+    """Fig 6: Stage 13A Semantically Exact, Zero-Clamp Live Streaming 197M H100 CUDAGraphs,
+    Decode Peak VRAM & KV Compression, & 65.5k Hybrid FP8+BF16 Audit."""
+    s13a = load_json("stage13a_exact_parity_streaming_197m.json")["regimes"]
     s7a = load_json("stage7a_systems_benchmark.json")
 
-    fig, axes = plt.subplots(1, 3, figsize=(8.8, 3.30))
+    fig, axes = plt.subplots(1, 3, figsize=(8.8, 3.35))
 
-    cfgs = ["82M\n512f", "82M\n1024f", "197M\n512f", "197M\n1024f", "82M\nB1", "197M\nB1"]
-    x = np.array([0.0, 1.25, 2.50, 3.75, 5.05, 6.00])
-    contig = [
-        cg["inductor_cg_82m"]["B16_pf512"]["speedup_contig_vs_base2_dense"],
-        cg["inductor_cg_82m"]["B16_pf1024"]["speedup_contig_vs_base2_dense"],
-        s9d2["197M_B16_pf512"]["speedup_contig"],
-        s9d2["197M_B16_pf1024"]["speedup_contig"],
-        cg["inductor_cg_82m"]["B1_pf1024"]["speedup_vs_base2_dense"],
-        s9d2["197M_B1_pf1024"]["speedup_contig"],
-    ]
-    paged = [
-        cg["inductor_cg_82m"]["B16_pf512"]["speedup_paged_sim_vs_base2_dense"],
-        cg["inductor_cg_82m"]["B16_pf1024"]["speedup_paged_sim_vs_base2_dense"],
-        s9d2["197M_B16_pf512"]["speedup_paged_sim"],
-        s9d2["197M_B16_pf1024"]["speedup_paged_sim"],
-    ]
+    # --- Panel A: Stage 13A Exact-Parity Streaming Decode & E2E Speedup (197M, pf=1024, 0 clamps) ---
+    cfgs = ["B1\ngf=16", "B8\ngf=16", "B16\ngf=16", "B32\ngf=16", "B8\ngf=64", "B16\ngf=64"]
+    rkeys = ["B1_pf1024_gf16", "B8_pf1024_gf16", "B16_pf1024_gf16", "B32_pf1024_gf16", "B8_pf1024_gf64", "B16_pf1024_gf64"]
+    x = np.array([0.0, 1.15, 2.30, 3.45, 4.85, 6.00])
+    dec_spd = [s13a[k]["jac_evict_tau005"]["decode_speedup_vs_2tier"] for k in rkeys]
+    e2e_spd = [s13a[k]["jac_evict_tau005"]["e2e_speedup_vs_2tier"] for k in rkeys]
+
     w = 0.40
-    b1 = axes[0].bar(x[:4] - w / 2 - 0.03, contig[:4], width=w, color=C_JAC, edgecolor="#0F172A", lw=0.6, label="Contig. PhysKV (B=16)")
-    b2 = axes[0].bar(x[:4] + w / 2 + 0.03, paged, width=w, color=C_JAC_EV, edgecolor="#0F172A", lw=0.6, hatch="//", label="Paged Sim. (B=16)")
-    b3 = axes[0].bar(x[4:], contig[4:], width=0.50, color=C_NAIVE, edgecolor="#0F172A", lw=0.6, label="Streaming (B=1, 1024f)")
+    b1 = axes[0].bar(x - w / 2 - 0.02, dec_spd, width=w, color=C_JAC, edgecolor="#0F172A", lw=0.6, label=r"Decode ($\tau{=}.05$)")
+    b2 = axes[0].bar(x + w / 2 + 0.02, e2e_spd, width=w, color=C_JAC_EV, edgecolor="#0F172A", lw=0.6, hatch="//", label="End-to-End (+prefill)")
     axes[0].axhline(1.0, color="#64748B", lw=1.0, ls="--")
-    for b, v in zip(b1, contig[:4]):
-        axes[0].text(b.get_x() + b.get_width() / 2, v + 0.06, f"{v:.2f}×", ha="center", va="bottom",
-                     rotation=90, fontsize=7.5, fontweight="bold")
-    for b, v in zip(b2, paged):
-        axes[0].text(b.get_x() + b.get_width() / 2, v + 0.06, f"{v:.2f}×", ha="center", va="bottom",
-                     rotation=90, fontsize=7.6, fontweight="bold", color="#0F766E")
-    for b, v in zip(b3, contig[4:]):
-        axes[0].text(b.get_x() + b.get_width() / 2, v + 0.06, f"{v:.2f}×", ha="center", va="bottom",
-                     rotation=90, fontsize=7.6, fontweight="bold", color="#0369A1")
-    axes[0].set_ylim(0.0, 4.45)
-    axes[0].set_xlim(-0.62, 6.60)
+    axes[0].axvline(4.15, color="#94A3B8", lw=0.8, ls=":")
+    for b, v in zip(b1, dec_spd):
+        axes[0].text(b.get_x() + b.get_width() / 2, v + 0.07, f"{v:.2f}×", ha="center", va="bottom",
+                     rotation=90, fontsize=7.2, fontweight="bold", color="#0F172A")
+    for b, v in zip(b2, e2e_spd):
+        axes[0].text(b.get_x() + b.get_width() / 2, v + 0.07, f"{v:.2f}×", ha="center", va="bottom",
+                     rotation=90, fontsize=7.2, fontweight="bold", color="#0F766E")
+    axes[0].set_ylim(0.0, 3.85)
+    axes[0].set_xlim(-0.58, 6.58)
     axes[0].set_xticks(x)
     axes[0].set_xticklabels(cfgs, fontsize=7.2)
-    axes[0].set_ylabel("Speedup vs. Dense 2-Tier ↑", fontsize=8.4)
-    axes[0].set_title("(A) Trained H100 Inductor+CG", fontsize=9.0)
+    axes[0].set_ylabel("Speedup vs. Exact 2T Flash ↑", fontsize=8.4)
+    axes[0].set_title("(A) 197M Exact-Parity Live CG", fontsize=9.0)
     axes[0].legend(loc="upper left", fontsize=6.6, handletextpad=0.35, labelspacing=0.25, framealpha=0.95)
 
+    # --- Panel B: Live Decode Peak VRAM & Physical KV Compression ---
     e2e = s7a["part3_hybrid_fp8_bf16_dekker_audit"]["end_to_end_12layer_droid_144f_n8"]
-    vram_lbls = ["82M\nPaged", "197M\nPaged", "82M\nB1", "197M\nB1", "144f\n+FP8", "P64\n+FP8"]
+    vram_lbls = ["B16\nDecPk", "B32\nDecPk", "B1\nKV/4g", "B16\nKV/4g", "144f\n+FP8", "P64\n+FP8"]
     vram_vals = [
-        cg["inductor_cg_82m"]["B16_pf1024"]["jac2_phys_paged_roofline_sim"]["vram_compression_ratio"],
-        s9d2["197M_B16_pf1024"]["jac_evict_paged_sim"]["vram_cut_vs_4grp"],
-        cg["inductor_cg_82m"]["B1_pf1024"]["jac2_phys_contiguous"]["vram_compression_ratio"],
-        s9d2["197M_B1_pf1024"]["jac_evict_contig"]["vram_cut_vs_4grp"],
+        s13a["B16_pf1024_gf16"]["jac_evict_tau005"]["decode_peak_vram_ratio_vs_2tier"],
+        s13a["B32_pf1024_gf16"]["jac_evict_tau005"]["decode_peak_vram_ratio_vs_2tier"],
+        s13a["B1_pf1024_gf16"]["jac_evict_tau005"]["kv_ratio_vs_4grp"],
+        s13a["B16_pf1024_gf16"]["jac_evict_tau005"]["kv_ratio_vs_4grp"],
         e2e["stacked_total_kv_compression_144f"],
         e2e["stacked_total_kv_compression_pause64_est"],
     ]
@@ -638,12 +626,18 @@ def build_fig6_systems_roofline():
     xv = np.arange(len(vram_lbls))
     bars = axes[1].bar(xv, vram_vals, color=v_cols, width=0.58, edgecolor="#0F172A", lw=0.6)
     for b, v in zip(bars, vram_vals):
-        axes[1].text(b.get_x() + b.get_width() / 2, v + 0.65, f"{v:.1f}×", ha="center", va="bottom", fontsize=7.6, fontweight="bold")
-    axes[1].set_ylim(0, 33.0)
+        axes[1].text(b.get_x() + b.get_width() / 2, v + 0.65, f"{v:.1f}×", ha="center", va="bottom", fontsize=7.5, fontweight="bold")
+    axes[1].set_ylim(0, 33.5)
     axes[1].set_xticks(xv)
-    axes[1].set_xticklabels(vram_lbls, fontsize=7.3)
-    axes[1].set_ylabel("KV VRAM Ratio vs. Full Dense ↑", fontsize=8.4)
-    axes[1].set_title("(B) PhysKV + Hybrid FP8 Cut", fontsize=9.0)
+    axes[1].set_xticklabels(vram_lbls, fontsize=7.2)
+    axes[1].set_ylabel("Memory Reduction Factor ↑", fontsize=8.4)
+    axes[1].set_title("(B) Live VRAM & Hybrid FP8 Cut", fontsize=9.0)
+    h_leg = [
+        patches.Patch(facecolor=C_NAIVE, edgecolor="#0F172A", lw=0.5, label="DecPeak vs. 2T"),
+        patches.Patch(facecolor=C_JAC, edgecolor="#0F172A", lw=0.5, label="Alloc KV vs. 4g"),
+        patches.Patch(facecolor=C_JAC_EV, edgecolor="#0F172A", lw=0.5, label="PhysKV + FP8"),
+    ]
+    axes[1].legend(handles=h_leg, loc="upper left", fontsize=6.4, handletextpad=0.35, labelspacing=0.22, framealpha=0.95)
 
     fp8 = s7a["part3_hybrid_fp8_bf16_dekker_audit"]["82m_droid_trained_dhead64"]
     horizons = ["144f\n(9.2k)", "512f\n(32.8k)", "1024f\n(65.5k)"]

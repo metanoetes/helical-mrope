@@ -42,6 +42,7 @@ VIDEO_WM_ARMS: Tuple[str, ...] = (
     "naive_helical_mean_rot",
     "helical_2tier_w4",
     "jacobian_helical_2tier_w4",
+    "wallclock_jacobian_2tier_w4",
     "standard_mrope_2tier_w4",
     "fox_dekker_2tier_w4",
     "ema_fox_2tier_w4",
@@ -930,6 +931,7 @@ class VideoWMBlock(nn.Module):
             "naive_helical_mean_rot",
             "helical_2tier_w4",
             "jacobian_helical_2tier_w4",
+            "wallclock_jacobian_2tier_w4",
             "ema_fox_2tier_w4",
         ):
             is_v2_tnope = arm in ("naive_helical_v2", "jacobian_helical_v2", "jacobian_helical_v2_multiscale")
@@ -937,10 +939,17 @@ class VideoWMBlock(nn.Module):
                 "naive_helical_mean_rot",
                 "helical_2tier_w4",
                 "jacobian_helical_2tier_w4",
+                "wallclock_jacobian_2tier_w4",
                 "ema_fox_2tier_w4",
             )
             eff_pool = "mean" if use_mean else slot_pool_mode
-            is_2tier = arm in ("helical_2tier_w4", "jacobian_helical_2tier_w4", "ema_fox_2tier_w4")
+            is_2tier = arm in (
+                "helical_2tier_w4",
+                "jacobian_helical_2tier_w4",
+                "wallclock_jacobian_2tier_w4",
+                "ema_fox_2tier_w4",
+            )
+            is_wc_jac = arm == "wallclock_jacobian_2tier_w4"
             hel_sec = (6, 12, 12) if d_head == 64 else (22, 20, 20)
             self.attn = HelicalMRoPEGQA(
                 d_model=d_model,
@@ -959,13 +968,15 @@ class VideoWMBlock(nn.Module):
                 has_ruler_group=True,
                 ruler_window_frames=(4, 2) if is_2tier else ruler_window_frames,
                 init_ruler_eps=0.85,
-                enable_jacobian=arm.startswith("jacobian_"),
+                enable_jacobian=(arm.startswith("jacobian_") or is_wc_jac),
                 jacobian_eps=1e-4,
                 init_jacobian_beta=1.0,
                 jacobian_beta_mode="fixed",
                 ar_raster_causal=True,
                 vault_t_nope=is_v2_tnope,
                 mem_t_nope=(arm == "ema_fox_2tier_w4"),
+                wallclock_t_coord=is_wc_jac,
+                disable_dekker_decay=is_wc_jac,
                 multiscale_jacobian_group=(n_kv_heads - 2) if arm.endswith("_multiscale") else None,
             )
         elif arm == "fox_dekker_2tier_w4":
@@ -1074,6 +1085,7 @@ class VideoWorldModel(nn.Module):
         "naive_helical_mean_rot": 1568,
         "helical_2tier_w4": 1568,
         "jacobian_helical_2tier_w4": 1568,
+        "wallclock_jacobian_2tier_w4": 1568,
         "standard_mrope_2tier_w4": 1600,
         "fox_dekker_2tier_w4": 1616,
         "ema_fox_2tier_w4": 1568,
@@ -1095,6 +1107,7 @@ class VideoWorldModel(nn.Module):
         "naive_helical_mean_rot": 2016,
         "helical_2tier_w4": 2016,
         "jacobian_helical_2tier_w4": 2016,
+        "wallclock_jacobian_2tier_w4": 2016,
         "standard_mrope_2tier_w4": 2048,
         "fox_dekker_2tier_w4": 2064,
         "ema_fox_2tier_w4": 2016,
@@ -1116,6 +1129,7 @@ class VideoWorldModel(nn.Module):
         "naive_helical_mean_rot": 2784,
         "helical_2tier_w4": 2784,
         "jacobian_helical_2tier_w4": 2784,
+        "wallclock_jacobian_2tier_w4": 2784,
         "standard_mrope_2tier_w4": 2816,
         "fox_dekker_2tier_w4": 2832,
         "ema_fox_2tier_w4": 2784,
@@ -1440,9 +1454,13 @@ class VideoWorldModel(nn.Module):
                 q_raw, k_raw, v_raw, u_flat = attn._project_qkvu(h_in)
                 g_frame, last_ema, g_patch = attn._compute_frame_ticks(u_flat, pf, ghw, prev_ema=None, return_patch_g=True)
                 assert g_patch is not None
-                zero_pad = torch.zeros_like(g_frame[:, :, :1])
-                c_frame_lag = torch.cumsum(torch.cat([zero_pad, g_frame[:, :, :-1]], dim=-1), dim=-1)
-                cur_clock = c_frame_lag[:, :, -1] + g_frame[:, :, -1]  # exact C_{pf} for frame pf!
+                if attn.wallclock_t_coord:
+                    c_frame_lag = torch.arange(pf, device=device, dtype=torch.float32).view(1, 1, pf).expand(B, attn.n_kv_heads, pf)
+                    cur_clock = torch.full((B, attn.n_kv_heads), float(pf), device=device, dtype=torch.float32)
+                else:
+                    zero_pad = torch.zeros_like(g_frame[:, :, :1])
+                    c_frame_lag = torch.cumsum(torch.cat([zero_pad, g_frame[:, :, :-1]], dim=-1), dim=-1)
+                    cur_clock = c_frame_lag[:, :, -1] + g_frame[:, :, -1]  # exact C_{pf} for frame pf!
                 clock_kv = c_frame_lag.repeat_interleave(P, dim=-1)
                 g_mass = g_patch
 
@@ -1749,7 +1767,10 @@ class VideoWorldModel(nn.Module):
                                 nu_f = torch.sqrt(nu_buf.pow(2).mean(dim=-1) + eps_rms * eps_rms) - eps_rms
                                 eff_f = F.relu(nu_f - tau_1d)
                             g_frame_f = flr_1d + (1.0 - flr_1d) * torch.tanh(kap_1d * eff_f)
-                            clk_st.add_(g_frame_f)
+                            if attn.wallclock_t_coord:
+                                clk_st.add_(1.0)
+                            else:
+                                clk_st.add_(g_frame_f)
                             gam: torch.Tensor = st["gammas"]  # type: ignore[assignment]
                             ema_st.mul_(gam).add_(u_buf * (1.0 - gam))
 
@@ -1960,6 +1981,7 @@ class VideoWorldModel(nn.Module):
         prefill_chunk_frames: int = 32,
         gen_frames_hint: int = 8,
         action_cond: Optional[torch.Tensor] = None,
+        patch_change_evict: bool = False,
     ) -> Tuple[torch.Tensor, Dict[str, Any]]:
         """Chunked streaming prefill producing true physically compacted KV buffers (`O(1)` rulers,
         in-place compacted Helical/Jacobian memory groups, and `O(S+R)` `Sink+W` baseline buffers).
@@ -2190,13 +2212,37 @@ class VideoWorldModel(nn.Module):
             assert self.act_proj is not None, "Model must be created with action_dim > 0 to use action_cond"
             act_emb_full = self.act_proj(action_cond.to(device=device, dtype=kv_dtype))  # (B, F_act, D)
 
+        # Optional closed-loop patch-change-detector eviction state (BaselineMRoPEGQA only)
+        pcd_keep: Optional[torch.Tensor] = None
+        pcd_prev_f: Optional[torch.Tensor] = None
+        pcd_cur_f: Optional[torch.Tensor] = None
+        if patch_change_evict:
+            pcd_cap = (pf + max(1, int(gen_frames_hint)) + 2) * P
+            pcd_keep = torch.ones((B, pcd_cap), device=device, dtype=torch.bool)
+            pcd_prev_f = torch.empty((B, P), device=device, dtype=torch.long)
+            pcd_cur_f = torch.empty((B, P), device=device, dtype=torch.long)
+            for li_s in layers_state:
+                if li_s["kind"] == "baseline":
+                    li_s["pcd_evict"] = True
+
         # Stream prompt through all layers in chunks of `chunk_f` frames
         last_x_tok: Optional[torch.Tensor] = None
         for f_start in range(0, pf, chunk_f):
             f_end = min(pf, f_start + chunk_f)
             c_f = f_end - f_start
             T_c = c_f * P
-            x = self.tok_emb(prompt_tokens[:, f_start * P : f_end * P])
+            tok_chunk = prompt_tokens[:, f_start * P : f_end * P]
+            if patch_change_evict:
+                assert pcd_keep is not None and pcd_prev_f is not None
+                tk_cf = tok_chunk.view(B, c_f, P)
+                for j_f in range(c_f):
+                    gf_idx = f_start + j_f
+                    if gf_idx == 0:
+                        pcd_keep[:, 0:P] = True
+                    else:
+                        pcd_keep[:, gf_idx * P : (gf_idx + 1) * P] = (tk_cf[:, j_f, :] != pcd_prev_f)
+                    pcd_prev_f.copy_(tk_cf[:, j_f, :])
+            x = self.tok_emb(tok_chunk)
             if action_cond is not None:
                 x = x + self._build_shifted_action_tok_emb(action_cond.to(device=device), f_start, f_end, P, x.dtype)
             h_pos = r_grid.repeat(c_f)
@@ -2249,7 +2295,29 @@ class VideoWorldModel(nn.Module):
                         mem_k = st["mem_k"]
                         mem_v = st["mem_v"]
                         sw = st["sink_window"]
-                        if sw is None:
+                        if st.get("pcd_evict", False):
+                            assert pcd_keep is not None
+                            mem_k[:, :, f_start * P : f_end * P] = k_m
+                            mem_v[:, :, f_start * P : f_end * P] = v_m
+                            qi = torch.arange(f_start * P, f_end * P, device=device)
+                            ki = torch.arange(0, f_end * P, device=device)
+                            q_fid = qi // P
+                            k_fid = ki // P
+                            causal_m = (qi.unsqueeze(1) >= ki.unsqueeze(0)).view(1, 1, T_c, f_end * P)
+                            same_f = (q_fid.unsqueeze(1) == k_fid.unsqueeze(0)).view(1, 1, T_c, f_end * P)
+                            keep_m = pcd_keep[:, : f_end * P].view(B, 1, 1, f_end * P)
+                            allowed_pcd = causal_m & (keep_m | same_f)
+                            out_parts.append(
+                                _gqa_sdpa(
+                                    q_m,
+                                    mem_k[:, :, : f_end * P],
+                                    mem_v[:, :, : f_end * P],
+                                    is_causal=False,
+                                    attn_mask=allowed_pcd.expand(B, n_mem * G, T_c, f_end * P),
+                                )
+                            )
+                            st["mem_live_tok"] = float(pcd_keep[:, : f_end * P].float().sum(dim=1).mean().item())
+                        elif sw is None:
                             mem_k[:, :, f_start * P : f_end * P] = k_m
                             mem_v[:, :, f_start * P : f_end * P] = v_m
                             st["mem_live_tok"] = f_end * P
@@ -2545,11 +2613,17 @@ class VideoWorldModel(nn.Module):
                     st["ema"].copy_(last_ema)
 
                     cur_clock = st["clock"]
-                    zero_pad = torch.zeros_like(g_frame[:, :, :1])
-                    c_frame_lag = cur_clock.unsqueeze(-1) + torch.cumsum(
-                        torch.cat([zero_pad, g_frame[:, :, :-1]], dim=-1), dim=-1
-                    )
-                    st["clock"].copy_(c_frame_lag[:, :, -1] + g_frame[:, :, -1])
+                    if attn.wallclock_t_coord:
+                        c_frame_lag = torch.arange(f_start, f_end, device=device, dtype=torch.float32).view(1, 1, c_f).expand(
+                            B, attn.n_kv_heads, c_f
+                        )
+                        st["clock"].fill_(float(f_end))
+                    else:
+                        zero_pad = torch.zeros_like(g_frame[:, :, :1])
+                        c_frame_lag = cur_clock.unsqueeze(-1) + torch.cumsum(
+                            torch.cat([zero_pad, g_frame[:, :, :-1]], dim=-1), dim=-1
+                        )
+                        st["clock"].copy_(c_frame_lag[:, :, -1] + g_frame[:, :, -1])
                     clock_kv = c_frame_lag.repeat_interleave(P, dim=-1)
 
                     key_jac_bias: Optional[torch.Tensor] = None
@@ -2670,6 +2744,10 @@ class VideoWorldModel(nn.Module):
             "c_grid": c_grid,
             "evict_gate_threshold": evict_gate_threshold,
             "evict_protect_recent_frames": w_prot,
+            "patch_change_evict": bool(patch_change_evict),
+            "pcd_keep": pcd_keep,
+            "pcd_prev_f": pcd_prev_f,
+            "pcd_cur_f": pcd_cur_f,
             "act_emb_full": act_emb_full,
             "layers": layers_state,
         }
@@ -2710,6 +2788,26 @@ class VideoWorldModel(nn.Module):
             pred_f = (pos + 1) // P
             if pred_f < int(act_emb_full.shape[1]):
                 xt = xt + act_emb_full[:, pred_f : pred_f + 1, :]
+        pcd_evict = bool(cache.get("patch_change_evict", False))
+        pcd_mask_1: Optional[torch.Tensor] = None
+        if pcd_evict:
+            pcd_keep = cache["pcd_keep"]
+            pcd_prev_f = cache["pcd_prev_f"]
+            pcd_cur_f = cache["pcd_cur_f"]
+            if pos + 1 > int(pcd_keep.shape[1]):
+                new_cap = max(pos + P + 1, int(pcd_keep.shape[1]) * 2)
+                new_k = torch.ones((B, new_cap), device=device, dtype=torch.bool)
+                new_k[:, : pcd_keep.shape[1]] = pcd_keep
+                pcd_keep = new_k
+                cache["pcd_keep"] = pcd_keep
+            if f == 0:
+                pcd_keep[:, pos] = True
+            else:
+                pcd_keep[:, pos] = (tok != pcd_prev_f[:, p])
+            pcd_cur_f[:, p] = tok
+            # Current in-progress frame tokens remain visible until frame completion (W_prot=0 exact parity!)
+            pcd_mask_1 = pcd_keep[:, : pos + 1].clone()
+            pcd_mask_1[:, f * P : pos + 1] = True
         layers_state: List[Dict[str, Any]] = cache["layers"]
 
         for li, blk in enumerate(self.blocks):
@@ -2755,7 +2853,27 @@ class VideoWorldModel(nn.Module):
                     mem_k = st["mem_k"]
                     mem_v = st["mem_v"]
                     sw = st["sink_window"]
-                    if sw is None:
+                    if st.get("pcd_evict", False):
+                        assert pcd_mask_1 is not None
+                        if pos + 1 > int(mem_k.shape[2]):
+                            mem_k, mem_v = self._ensure_kv_cap(mem_k, mem_v, pos + 1)
+                            st["mem_k"], st["mem_v"] = mem_k, mem_v
+                        mem_k[:, :, pos : pos + 1] = k[:, :n_mem]
+                        mem_v[:, :, pos : pos + 1] = v[:, :n_mem]
+                        out_parts.append(
+                            _gqa_sdpa(
+                                q[:, : n_mem * G],
+                                mem_k[:, :, : pos + 1],
+                                mem_v[:, :, : pos + 1],
+                                is_causal=False,
+                                attn_mask=pcd_mask_1.view(B, 1, 1, pos + 1).expand(B, n_mem * G, 1, pos + 1),
+                            )
+                        )
+                        if p == P - 1:
+                            st["mem_live_tok"] = float(cache["pcd_keep"][:, : pos + 1].float().sum(dim=1).mean().item())
+                        else:
+                            st["mem_live_tok"] = float(pcd_mask_1.float().sum(dim=1).mean().item())
+                    elif sw is None:
                         if pos + 1 > int(mem_k.shape[2]):
                             mem_k, mem_v = self._ensure_kv_cap(mem_k, mem_v, pos + 1)
                             st["mem_k"], st["mem_v"] = mem_k, mem_v
@@ -3105,7 +3223,10 @@ class VideoWorldModel(nn.Module):
                         nu_f = torch.sqrt(nu_buf.pow(2).mean(dim=-1) + eps_rms * eps_rms) - eps_rms
                         eff_f = F.relu(nu_f - tau_1d)
                     g_frame_f = flr_1d + (1.0 - flr_1d) * torch.tanh(kap_1d * eff_f)
-                    clk_st.add_(g_frame_f)
+                    if attn.wallclock_t_coord:
+                        clk_st.add_(1.0)
+                    else:
+                        clk_st.add_(g_frame_f)
                     gam: torch.Tensor = st["gammas"]
                     ema_st.mul_(gam).add_(u_buf * (1.0 - gam))
 
@@ -3114,6 +3235,8 @@ class VideoWorldModel(nn.Module):
 
         if p == P - 1:
             cache["n_frames_seen"] = max(int(cache["n_frames_seen"]), f + 1)
+            if pcd_evict:
+                cache["pcd_prev_f"].copy_(cache["pcd_cur_f"])
         return self.lm_head(self.final_norm(xt))[:, 0, :]
 
     @torch.no_grad()
@@ -3134,6 +3257,7 @@ class VideoWorldModel(nn.Module):
         generator: Optional[torch.Generator] = None,
         episode_seeds: Optional[List[int]] = None,
         action_cond: Optional[torch.Tensor] = None,
+        patch_change_evict: bool = False,
     ) -> Tuple[Any, ...]:
         """Production physically compacted sparse-KV autoregressive frame generator.
 
@@ -3158,6 +3282,7 @@ class VideoWorldModel(nn.Module):
             prefill_chunk_frames=prefill_chunk_frames,
             gen_frames_hint=gf,
             action_cond=action_cond,
+            patch_change_evict=patch_change_evict,
         )
 
         ep_gens: Optional[List[torch.Generator]] = None
@@ -3339,15 +3464,17 @@ def audit_removed_attention_mass(
     grid_hw: Optional[Tuple[int, int]] = None,
     action_cond: Optional[torch.Tensor] = None,
     query_frame_stride: int = 4,
-    query_patch_stride: int = 8,
+    query_patch_stride: int = 1,
+    query_chunk_size: int = 256,
 ) -> Dict[str, Any]:
     """Exact single-head audit of removed softmax mass `alpha` and output perturbation bound.
 
     For each layer's archive KV heads (`HelicalMRoPEGQA` or `FoX2TierGQA`), computes exact dense
-    softmax weights at sampled query positions `(f, p)` (default every `query_frame_stride` frames
-    and `query_patch_stride` patches for bounded memory), measures the removed attention mass
-    `alpha = sum_{j in evicted} a_{ij}`, empirical `||y - y_kept||_2`, and the exact analytical
-    upper bound `2 * alpha * max_j ||v_j||_2`.
+    softmax weights across sampled query positions `(f, p)` (default `query_patch_stride=1` covers
+    ALL `P = H_p * W_p` spatial patches with zero column aliasing, chunked by `query_chunk_size`
+    for bounded VRAM), measures removed attention mass `alpha = sum_{j in evicted} a_{ij}`,
+    empirical `||y - y_kept||_2`, the exact analytical bound `2 * alpha * max_j ||v_j||_2`, and
+    motion-stratified `alpha` for changed vs. static query patches.
     """
     ghw = grid_hw or model.grid_hw
     H_p, W_p = ghw
@@ -3375,6 +3502,15 @@ def audit_removed_attention_mass(
     q_patches = list(range(0, P, max(1, query_patch_stride)))
     q_idx = torch.tensor([f * P + p for f in q_frames for p in q_patches], device=device, dtype=torch.long)
     Q_s = int(q_idx.numel())
+    unique_rows = sorted({int(p // W_p) for p in q_patches})
+    unique_cols = sorted({int(p % W_p) for p in q_patches})
+
+    # Per-(clip, query_pos) motion indicator: did token at query position change vs previous frame?
+    idx_f = idx.view(B, n_frames, P)
+    tok_changed = torch.zeros((B, n_frames, P), device=device, dtype=torch.bool)
+    if n_frames > 1:
+        tok_changed[:, 1:, :] = idx_f[:, 1:, :] != idx_f[:, :-1, :]
+    q_changed = tok_changed.view(B, T)[:, q_idx]  # (B, Q_s) bool
 
     t_pos = torch.arange(n_frames, device=device, dtype=torch.float32).repeat_interleave(P)
     h_pos = torch.arange(H_p, device=device, dtype=torch.float32).repeat_interleave(W_p).repeat(n_frames)
@@ -3383,7 +3519,12 @@ def audit_removed_attention_mass(
     if n_frames > 1:
         vis_evictable[P:T] = True
 
+    k_idx = torch.arange(T, device=device, dtype=torch.long)
+    q_chunk = max(1, int(query_chunk_size))
+
     all_alphas: List[torch.Tensor] = []
+    all_alphas_chg: List[torch.Tensor] = []
+    all_alphas_sta: List[torch.Tensor] = []
     all_errs: List[torch.Tensor] = []
     all_bounds: List[torch.Tensor] = []
     per_layer: List[Dict[str, float]] = []
@@ -3397,7 +3538,10 @@ def audit_removed_attention_mass(
             g_frame, _, g_patch = attn._compute_frame_ticks(
                 u_tok, n_frames, ghw, prev_ema=None, return_patch_g=attn.ar_raster_causal
             )
-            if attn.ar_raster_causal:
+            if attn.wallclock_t_coord:
+                c_clock = t_pos.view(1, 1, T).expand(B, attn.n_kv_heads, T)
+                g_mass = g_patch if (attn.ar_raster_causal and g_patch is not None) else g_frame.repeat_interleave(P, dim=-1)
+            elif attn.ar_raster_causal:
                 zero_pad = torch.zeros_like(g_frame[:, :, :1])
                 c_frame_lag = torch.cumsum(torch.cat([zero_pad, g_frame[:, :, :-1]], dim=-1), dim=-1)
                 c_clock = c_frame_lag.repeat_interleave(P, dim=-1)
@@ -3434,40 +3578,63 @@ def audit_removed_attention_mass(
             continue
 
         ev_tok = (g_ev <= float(evict_gate_threshold)) & vis_evictable.view(1, 1, T)  # (B, n_mem_kv, T)
-        q_sel = q_full[:, : n_mem_kv * G, q_idx, :].float()  # (B, Hq_mem, Q_s, D)
+        ev_tok_hq = ev_tok.repeat_interleave(G, dim=1)  # (B, Hq_mem, T)
         k_mem = k_full[:, :n_mem_kv].repeat_interleave(G, dim=1).float()  # (B, Hq_mem, T, D)
         v_mem = v_in[:, :n_mem_kv].repeat_interleave(G, dim=1).float()  # (B, Hq_mem, T, D)
-
-        scores = torch.matmul(q_sel, k_mem.transpose(-2, -1)) * (1.0 / math.sqrt(float(d_head)))
-        k_idx = torch.arange(T, device=device, dtype=torch.long)
-        causal_sub = q_idx.unsqueeze(1) >= k_idx.unsqueeze(0)  # (Q_s, T)
-        strict_past_sub = (tok_fid[q_idx].unsqueeze(1) - tok_fid.unsqueeze(0)) > int(evict_protect_recent_frames)
-        ev_sub = ev_tok.repeat_interleave(G, dim=1).unsqueeze(2) & strict_past_sub.view(1, 1, Q_s, T)
-        ev_sub = ev_sub & causal_sub.view(1, 1, Q_s, T)
-
-        scores_dense = scores.masked_fill(~causal_sub.view(1, 1, Q_s, T), float("-inf"))
-        probs_dense = F.softmax(scores_dense, dim=-1)  # (B, Hq_mem, Q_s, T)
-        alpha = (probs_dense * ev_sub.to(probs_dense.dtype)).sum(dim=-1)  # (B, Hq_mem, Q_s)
-
-        scores_kept = scores_dense.masked_fill(ev_sub, float("-inf"))
-        probs_kept = F.softmax(scores_kept, dim=-1)
-        y_dense = torch.matmul(probs_dense, v_mem)
-        y_kept = torch.matmul(probs_kept, v_mem)
-        emp_err = torch.linalg.norm(y_dense - y_kept, dim=-1)  # (B, Hq_mem, Q_s)
-
-        # Max ||v_j||_2 over causal prefix up to each sampled query position
         v_norms = torch.linalg.norm(v_mem, dim=-1)  # (B, Hq_mem, T)
-        v_runmax = torch.cummax(v_norms, dim=-1).values[:, :, q_idx]  # (B, Hq_mem, Q_s)
-        bound = 2.0 * alpha * v_runmax
-        viol = float((emp_err - bound).max().item())
-        max_bound_violation = max(max_bound_violation, viol)
+        v_runmax_all = torch.cummax(v_norms, dim=-1).values  # (B, Hq_mem, T)
+        scale_inv = 1.0 / math.sqrt(float(d_head))
+        Hq_mem = n_mem_kv * G
 
-        af = alpha.reshape(-1).cpu()
-        ef = emp_err.reshape(-1).cpu()
-        bf = bound.reshape(-1).cpu()
+        layer_alphas: List[torch.Tensor] = []
+        layer_errs: List[torch.Tensor] = []
+        layer_bounds: List[torch.Tensor] = []
+        layer_chg: List[torch.Tensor] = []
+        layer_sta: List[torch.Tensor] = []
+
+        for q0 in range(0, Q_s, q_chunk):
+            q1 = min(Q_s, q0 + q_chunk)
+            qi_c = q_idx[q0:q1]
+            Qc = int(qi_c.numel())
+            q_sel = q_full[:, :Hq_mem, qi_c, :].float()  # (B, Hq_mem, Qc, D)
+            scores = torch.matmul(q_sel, k_mem.transpose(-2, -1)) * scale_inv
+            causal_sub = qi_c.unsqueeze(1) >= k_idx.unsqueeze(0)  # (Qc, T)
+            strict_past_sub = (tok_fid[qi_c].unsqueeze(1) - tok_fid.unsqueeze(0)) > int(evict_protect_recent_frames)
+            ev_sub = ev_tok_hq.unsqueeze(2) & strict_past_sub.view(1, 1, Qc, T) & causal_sub.view(1, 1, Qc, T)
+
+            scores_dense = scores.masked_fill(~causal_sub.view(1, 1, Qc, T), float("-inf"))
+            probs_dense = F.softmax(scores_dense, dim=-1)
+            alpha_c = (probs_dense * ev_sub.to(probs_dense.dtype)).sum(dim=-1)  # (B, Hq_mem, Qc)
+
+            scores_kept = scores_dense.masked_fill(ev_sub, float("-inf"))
+            probs_kept = F.softmax(scores_kept, dim=-1)
+            y_dense = torch.matmul(probs_dense, v_mem)
+            y_kept = torch.matmul(probs_kept, v_mem)
+            emp_err_c = torch.linalg.norm(y_dense - y_kept, dim=-1)
+
+            bound_c = 2.0 * alpha_c * v_runmax_all[:, :, qi_c]
+            viol = float((emp_err_c - bound_c).max().item())
+            max_bound_violation = max(max_bound_violation, viol)
+
+            qc_m = q_changed[:, q0:q1].unsqueeze(1).expand(B, Hq_mem, Qc)
+            layer_alphas.append(alpha_c.reshape(-1).cpu())
+            layer_errs.append(emp_err_c.reshape(-1).cpu())
+            layer_bounds.append(bound_c.reshape(-1).cpu())
+            if qc_m.any():
+                layer_chg.append(alpha_c[qc_m].cpu())
+            if (~qc_m).any():
+                layer_sta.append(alpha_c[~qc_m].cpu())
+
+        af = torch.cat(layer_alphas)
+        ef = torch.cat(layer_errs)
+        bf = torch.cat(layer_bounds)
         all_alphas.append(af)
         all_errs.append(ef)
         all_bounds.append(bf)
+        if layer_chg:
+            all_alphas_chg.append(torch.cat(layer_chg))
+        if layer_sta:
+            all_alphas_sta.append(torch.cat(layer_sta))
         qs = torch.quantile(af, torch.tensor([0.50, 0.90, 0.95, 0.99])).tolist()
         per_layer.append(
             {
@@ -3486,20 +3653,45 @@ def audit_removed_attention_mass(
         # Advance hidden state with dense forward so layer inputs match dense trajectory
         x, _ = blk(x, n_frames=n_frames, grid_hw=ghw)
 
+    def _summarize_alpha(tensors: List[torch.Tensor]) -> Dict[str, Any]:
+        if not tensors:
+            return {"n_samples": 0}
+        cat = torch.cat(tensors)
+        qq = torch.quantile(cat, torch.tensor([0.50, 0.90, 0.95, 0.99])).tolist()
+        return {
+            "n_samples": int(cat.numel()),
+            "alpha_mean": round(float(cat.mean().item()), 6),
+            "alpha_p50": round(float(qq[0]), 6),
+            "alpha_p90": round(float(qq[1]), 6),
+            "alpha_p95": round(float(qq[2]), 6),
+            "alpha_p99": round(float(qq[3]), 6),
+            "alpha_max": round(float(cat.max().item()), 6),
+        }
+
     cat_a = torch.cat(all_alphas) if all_alphas else torch.zeros(1)
     cat_e = torch.cat(all_errs) if all_errs else torch.zeros(1)
     cat_b = torch.cat(all_bounds) if all_bounds else torch.zeros(1)
     gqs = torch.quantile(cat_a, torch.tensor([0.50, 0.90, 0.95, 0.99])).tolist()
     return {
         "n_samples": int(cat_a.numel()),
+        "spatial_coverage": {
+            "grid_hw": [H_p, W_p],
+            "unique_patches": len(q_patches),
+            "unique_rows": len(unique_rows),
+            "unique_cols": len(unique_cols),
+            "n_query_frames": len(q_frames),
+        },
         "alpha_mean": round(float(cat_a.mean().item()), 6),
         "alpha_p50": round(float(gqs[0]), 6),
         "alpha_p90": round(float(gqs[1]), 6),
         "alpha_p95": round(float(gqs[2]), 6),
         "alpha_p99": round(float(gqs[3]), 6),
         "alpha_max": round(float(cat_a.max().item()), 6),
+        "changed_query_alpha": _summarize_alpha(all_alphas_chg),
+        "static_query_alpha": _summarize_alpha(all_alphas_sta),
         "emp_err_mean": round(float(cat_e.mean().item()), 6),
         "emp_err_p95": round(float(torch.quantile(cat_e, 0.95).item()), 6),
+        "emp_err_max": round(float(cat_e.max().item()), 6),
         "bound_mean": round(float(cat_b.mean().item()), 6),
         "max_bound_violation": round(max_bound_violation, 8),
         "per_layer": per_layer,

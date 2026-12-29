@@ -479,6 +479,8 @@ class HelicalMRoPEGQA(nn.Module):
         ar_raster_causal: bool = False,
         vault_t_nope: bool = False,
         mem_t_nope: bool = False,
+        wallclock_t_coord: bool = False,
+        disable_dekker_decay: bool = False,
         multiscale_jacobian_group: Optional[int] = None,
     ) -> None:
         super().__init__()
@@ -525,6 +527,8 @@ class HelicalMRoPEGQA(nn.Module):
         self.ar_raster_causal = bool(ar_raster_causal)
         self.vault_t_nope = bool(vault_t_nope)
         self.mem_t_nope = bool(mem_t_nope)
+        self.wallclock_t_coord = bool(wallclock_t_coord)
+        self.disable_dekker_decay = bool(disable_dekker_decay)
         if multiscale_jacobian_group is not None:
             mg = int(multiscale_jacobian_group)
             if not (0 <= mg < n_kv_heads):
@@ -657,13 +661,16 @@ class HelicalMRoPEGQA(nn.Module):
             self.register_parameter("eps_logit", None)
 
         # Helical damping lambda_k = softplus(spiral_eta_k): vault group starts ultra-gentle (5e-4)
-        if n_kv_heads == 1:
-            init_lams = torch.tensor([5e-4], dtype=torch.float32)
+        if self.disable_dekker_decay:
+            self.register_parameter("spiral_eta", None)
         else:
-            init_lams = torch.logspace(math.log10(5e-4), math.log10(3e-2), steps=n_kv_heads, dtype=torch.float32)
-            if n_zero_floor_groups > 0:
-                init_lams[:1] = 5e-4
-        self.spiral_eta = nn.Parameter(torch.log(torch.expm1(init_lams)))
+            if n_kv_heads == 1:
+                init_lams = torch.tensor([5e-4], dtype=torch.float32)
+            else:
+                init_lams = torch.logspace(math.log10(5e-4), math.log10(3e-2), steps=n_kv_heads, dtype=torch.float32)
+                if n_zero_floor_groups > 0:
+                    init_lams[:1] = 5e-4
+            self.spiral_eta = nn.Parameter(torch.log(torch.expm1(init_lams)))
 
         # Optional Change-of-Variables Jacobian Measure `b_n = beta_k * log(g_n + eps)` absorbed
         # FREE into the existing 4 Dekker channels (0 extra dims, 0 extra FLOPs, unmodified FA3!).
@@ -721,6 +728,8 @@ class HelicalMRoPEGQA(nn.Module):
         return torch.cat([zeros, active], dim=0)
 
     def get_lambdas(self) -> torch.Tensor:
+        if self.disable_dekker_decay or self.spiral_eta is None:
+            return torch.zeros(self.n_kv_heads, device=self.gamma_logit.device, dtype=torch.float32)
         return F.softplus(self.spiral_eta.float())
 
     def set_jacobian_eps(self, eps: float) -> None:
@@ -1157,7 +1166,20 @@ class HelicalMRoPEGQA(nn.Module):
                 return_patch_g=self.ar_raster_causal,
             )
             g_frame_diag = g_frame
-            if self.ar_raster_causal:
+            if self.wallclock_t_coord:
+                # Wall-clock temporal coordinate ablation: advance position by ordinary frame index t=0..F-1
+                # while keeping the identical causal EMA novelty detector g_patch for key weighting & eviction.
+                c_frame_wc = cur_clock.unsqueeze(-1) + torch.arange(
+                    n_frames, device=device, dtype=torch.float32
+                ).view(1, 1, n_frames)
+                cur_clock = c_frame_wc[:, :, -1] + 1.0
+                clock_parts.append(c_frame_wc.repeat_interleave(P, dim=-1))
+                if self.ar_raster_causal:
+                    assert g_patch is not None
+                    g_mass_parts.append(g_patch)
+                else:
+                    g_mass_parts.append(g_frame.repeat_interleave(P, dim=-1))
+            elif self.ar_raster_causal:
                 # 1-frame-lagged strictly raster-causal frame clock:
                 # frame f uses C_f = cur_clock + sum_{tau < f} g_tau (0.000000 intra-frame future leak!)
                 zero_pad = torch.zeros_like(g_frame[:, :, :1])

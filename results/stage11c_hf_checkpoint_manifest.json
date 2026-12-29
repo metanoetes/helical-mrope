@@ -1,6 +1,6 @@
 {
   "repo_id": "metanoetes/helical-mrope",
-  "n_uploaded": 29,
+  "n_uploaded": 30,
   "files": [
     {
       "hf_path": "checkpoints/droid_82m_act/jacobian_helical_2tier_w4_s3000_seed42.pt",
@@ -85,6 +85,12 @@
       "size_mb": 311.4,
       "sha256": "98041793b3f680266b0a43736e204e726f50257432959b0552ad3d48efdeb2f7",
       "description": "81.6M Helical (2-tier, beta=0) DROID act-cond 2x2 cell seed 42 (Stage 12A)"
+    },
+    {
+      "hf_path": "checkpoints/droid_82m_act/wallclock_jacobian_2tier_w4_s3000_seed42.pt",
+      "size_mb": 311.4,
+      "sha256": "c82cf12a6e089c49bc3e82d722826708660c5343e3591f1aaeeefbc6ace3bcbb",
+      "description": "81.6M Wall-Clock Jacobian (2-tier, t=f, beta=1) DROID act-cond 2x2 cell seed 42 (Stage 13C)"
     },
     {
       "hf_path": "checkpoints/droid_82m_act/naive_helical_mean_rot_s3000_seed42.pt",

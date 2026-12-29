@@ -49,6 +49,7 @@ EXPORT_MANIFEST: List[Tuple[str, str, str]] = [
     ("droid_wm_82m_act_v2/cope_frame_2tier_w4_82m_act_s3000_seed202.pt", "checkpoints/droid_82m_act/cope_frame_2tier_w4_s3000_seed202.pt", "81.8M CoPE (2-tier) DROID act-cond seed 202"),
     ("droid_wm_82m_act_v2/ema_fox_2tier_w4_82m_act_s3000_seed42.pt", "checkpoints/droid_82m_act/ema_fox_2tier_w4_s3000_seed42.pt", "81.6M EMA-FoX (2-tier) DROID act-cond seed 42"),
     ("droid_wm_82m_act_v2/helical_2tier_w4_82m_act_s3000_seed42.pt", "checkpoints/droid_82m_act/helical_2tier_w4_s3000_seed42.pt", "81.6M Helical (2-tier, beta=0) DROID act-cond 2x2 cell seed 42 (Stage 12A)"),
+    ("droid_wm_82m_act_v2/wallclock_jacobian_2tier_w4_82m_act_s3000_seed42.pt", "checkpoints/droid_82m_act/wallclock_jacobian_2tier_w4_s3000_seed42.pt", "81.6M Wall-Clock Jacobian (2-tier, t=f, beta=1) DROID act-cond 2x2 cell seed 42 (Stage 13C)"),
     ("droid_wm_82m_act_v2/naive_helical_mean_rot_82m_act_s3000_seed42.pt", "checkpoints/droid_82m_act/naive_helical_mean_rot_s3000_seed42.pt", "81.6M Helical (1-tier) DROID act-cond seed 42"),
     # Native 256x256 (16x16=256 tok/f) Loss-Gated Rescue (Stage 12C)
     ("droid_wm_82m_256px_act_v2/jacobian_helical_2tier_w4_lossgated_82m_256px_s3600_seed42.pt", "checkpoints/droid_256px/jacobian_helical_2tier_w4_lossgated_s3600_seed42.pt", "81.6M Jacobian (2-tier) native 256x256 loss-gated eps-anneal rescue seed 42 (Stage 12C)"),
