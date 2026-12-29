@@ -64,6 +64,13 @@ Frederik Ebert, Chelsea Finn, Alex~X. Lee, and Sergey Levine.
 \newblock Self-supervised visual planning with temporal skip connections.
 \newblock In {\em Conference on Robot Learning (CoRL)}, 2017.
 
+\bibitem{ge2024fvdcontentbias}
+Songwei Ge, Aniruddha Mahapatra, Gaurav Parmar, Jun-Yan Zhu, and Jia-Bin Huang.
+\newblock On the content bias in {Fr\'echet} video distance.
+\newblock In {\em IEEE/CVF Conference on Computer Vision and Pattern
+  Recognition (CVPR)}, 2024.
+\newblock arXiv:2404.12391.
+
 \bibitem{golovneva2024cope}
 Olga Golovneva, Tianlu Wang, Jason Weston, and Sainbayar Sukhbaatar.
 \newblock Contextual position encoding: Learning to count what's important.
@@ -145,6 +152,14 @@ Zichang Liu, Aditya Desai, Fangshuo Liao, Weitao Wang, Victor Xie, Zhaozhuo Xu,
   for {LLM} {KV} cache compression at test time.
 \newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
   2023.
+
+\bibitem{movahedi2026selectiverope}
+Sajad Movahedi, Timur Carstensen, Arshia Afzal, Frank Hutter, Antonio Orvieto,
+  and Volkan Cevher.
+\newblock Selective rotary position embedding.
+\newblock In {\em International Conference on Learning Representations (ICLR)},
+  2026.
+\newblock arXiv:2511.17388.
 
 \bibitem{oquab2024dinov2}
 Maxime Oquab, Timoth{\'e}e Darcet, Th{\'e}o Moutakanni, Huy Vo, Marc
@@ -252,6 +267,12 @@ Keda Tao, Can Qin, Haoxuan You, Yang Sui, and Huan Wang.
 \newblock 2 {OLMo} 2 furious.
 \newblock {\em arXiv preprint arXiv:2501.00656}, 2025.
 
+\bibitem{teed2020raft}
+Zachary Teed and Jia Deng.
+\newblock {RAFT}: Recurrent all-pairs field transforms for optical flow.
+\newblock In {\em European Conference on Computer Vision (ECCV)}, pages
+  402--419, 2020.
+
 \bibitem{tran2018r2plus1d}
 Du~Tran, Heng Wang, Lorenzo Torresani, Jamie Ray, Yann LeCun, and Manohar
   Paluri.
@@ -294,6 +315,13 @@ Xilin Wei, Xiaoran Liu, Yuhang Zang, Xiaoyi Dong, Pan Zhang, Yuhang Cao, Jian
 \newblock {VideoRoPE}: What makes for good video rotary position embedding?
 \newblock In {\em International Conference on Machine Learning (ICML)}, 2025.
 \newblock arXiv:2502.05173.
+
+\bibitem{wertheimer2026universalattention}
+Davis Wertheimer, Haochen Shen, Ahan Gupta, Derrick Liu, Yu~Chin~Fabian Lim,
+  Mudhakar Srivatsa, Raghu~K. Ganti, Minjia Zhang, and Naigang Wang.
+\newblock A self-pruning transformer: Extreme {KV}-cache compression with
+  universal attention.
+\newblock {\em arXiv preprint arXiv:2610.09051}, 2026.
 
 \bibitem{wu2024ivideogpt}
 Jialong Wu, Shaofeng Yin, Ningya Feng, Xu~He, Dong Li, Jianye Hao, and
@@ -350,5 +378,12 @@ Chuanyang Zheng, Yihang Gao, Han Shi, Minbin Huang, Jingyao Li, Jing Xiong,
 \newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
   2024.
 \newblock arXiv:2405.14722.
+
+\bibitem{zhu2026l2m}
+Haowei Zhu, Qijie Wang, Jia Li, Xing Wang, Tianyu Zhao, Jiexi Wang, Xurui Peng,
+  Xinglong Wu, Junhai Yong, and Bin Wang.
+\newblock {Learning-to-Memorize}: Dynamic context management for long-horizon
+  autoregressive video generation.
+\newblock {\em arXiv preprint arXiv:2611.01858}, 2026.
 
 \end{thebibliography}
