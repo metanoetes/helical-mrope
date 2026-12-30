@@ -3,6 +3,14 @@ message: "If you use Helical M-RoPE / Event-Clock Attention in your research, pl
 title: "Event-Clock Attention and Key-Folded Novelty Bias for Trainable Physical KV Eviction in Causal Video World Models"
 version: "2.2.0"
 date-released: "2026-12-30"
+doi: "10.5281/zenodo.25788449"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25788449"
+    description: "Zenodo Concept DOI (resolves to all versions)"
+  - type: doi
+    value: "10.5281/zenodo.25788450"
+    description: "Zenodo Version DOI for v2.2.0"
 license: MIT
 repository-code: "https://github.com/metanoetes/helical-mrope"
 authors:

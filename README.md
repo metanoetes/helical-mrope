@@ -1,8 +1,10 @@
 # Helical M-RoPE: Event-Clock Temporal Indexing & Trainable Physical KV Eviction for Causal Video World Models
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25788449.svg)](https://doi.org/10.5281/zenodo.25788449) *(Concept DOI · `v2.2.0` Version DOI: [`10.5281/zenodo.25788450`](https://doi.org/10.5281/zenodo.25788450))*
+
 **Author:** Peter Wei (`peterwei.org`)  
 **Paper & Artifacts:** **17-Page Canonical Preprint (`v2.2.0`):** [`paper/helical_mrope.pdf`](paper/helical_mrope.pdf) ([`paper/main.tex`](paper/main.tex)) · **Stage 15/16 Gate Scorecard:** [`STAGE15_16_GATE_SCORECARD.md`](STAGE15_16_GATE_SCORECARD.md) · [`PAPER.md`](PAPER.md) · [`FINAL_PAPER_SUMMARY.md`](FINAL_PAPER_SUMMARY.md) · **Checkpoints:** [`huggingface.co/metanoetes/helical-mrope`](https://huggingface.co/metanoetes/helical-mrope) (`52` Stages 1–14 published; `6` Stage 15B/16A + `3` Stage 17 archived on Modal)  
-**Companion Papers:** Paper 1A [`state-gated-rope`](https://github.com/metanoetes/state-gated-rope) (`v0.6.13`, 1D event-clock RoPE) · Unit A [`gauge-sequence-models`](https://github.com/metanoetes/gauge-sequence-models) (`v1.1.3`, Unified Non-Abelian $SO(3)\oplus 1$ Attention & Linear Recurrence)
+**Companion Papers:** Paper 1A [`state-gated-rope`](https://github.com/metanoetes/state-gated-rope) (`v0.7.0`, DOI [`10.5281/zenodo.25788445`](https://doi.org/10.5281/zenodo.25788445), 1D event-clock RoPE) · Unit A [`gauge-sequence-models`](https://github.com/metanoetes/gauge-sequence-models) (`v1.2.0`, DOI [`10.5281/zenodo.25788454`](https://doi.org/10.5281/zenodo.25788454), Unified Non-Abelian $SO(3)\oplus 1$ Attention & Linear Recurrence)
 
 Autoregressive video Transformers (`M-RoPE`, `VideoRoPE`, `HoPE`) incur linear KV-cache memory growth, quadratic attention compute, and wall-clock temporal phase drift across variable frame rates (`3×–4×` FPS), natural and idle pauses, and long-horizon rollouts (`5×–6×` training length). Fixed-window truncation (`StreamingLLM` / `Sink+W`) bounds memory only by discarding distant scene history, while front-end frame deduplication cannot evict static background patches inside active frames or survive sensor jitter at a single threshold.
 
