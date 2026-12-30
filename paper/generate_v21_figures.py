@@ -180,8 +180,8 @@ def make_fig1_v21_arch_and_channel_ablation() -> None:
     h1, l1 = ax2.get_legend_handles_labels()
     h2, l2 = ax2_r.get_legend_handles_labels()
     ax2.legend(h1 + h2, l1 + l2, loc="upper right", fontsize=5.8, frameon=True, framealpha=0.96, handlelength=1.4)
-    ax2.text(0.015, 0.975, "H16-A1/A2 PASS (mean):\n+2 NoPE > v2.0 (-0.045 DO,\n+0.18 Swap 3/3d 2/3e, 0/96 frz,\n$\\alpha_{\\mathrm{p95}}{=}.0115$); $\\approx$(1,0,1)",
-             transform=ax2.transAxes, ha="left", va="top", fontsize=5.65, color=C_TEAL, fontweight="bold",
+    ax2.text(0.015, 0.975, "2 NoPE vs. 7th $T$-Plane:\n-0.045 DO, +0.18 Swap128,\n0/96 frz, $\\alpha_{\\mathrm{p95}}{=}.0115$",
+             transform=ax2.transAxes, ha="left", va="top", fontsize=5.5, color=C_TEAL, fontweight="bold",
              bbox=dict(boxstyle="round,pad=0.18", fc="#ECFDF5", ec=C_TEAL, lw=0.75))
 
     fig.savefig(FIG_DIR / "fig_v21_arch_and_stage16.pdf", bbox_inches="tight")
