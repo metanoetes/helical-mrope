@@ -16,7 +16,9 @@ repository-code: "https://github.com/metanoetes/helical-mrope"
 authors:
   - family-names: "Wei"
     given-names: "Peter"
+    email: "contact@peterwei.org"
     website: "https://peterwei.org"
+    orcid: "https://orcid.org/0009-0000-3618-0654"
 abstract: >-
   Event-Clock Attention with Key-Folded Log-Novelty Bias (Helical M-RoPE)
   couples a strictly raster-causal patch-matched event clock with a two-channel
