@@ -83,7 +83,7 @@ def make_fig1_v21_arch_and_channel_ablation() -> None:
     ax1.set_xlim(0, 10)
     ax1.set_ylim(0, 6.4)
     ax1.axis("off")
-    ax1.set_title("(A) Helical M-RoPE v2.1: 2-Ch Key-Bias + 2 NoPE", pad=6)
+    ax1.set_title("(A) Event-Clock Attention v2.1: 2-Ch Key-Bias + 2 NoPE", pad=6)
 
     def box(x, y, w, h, title, body, fc, ec, title_col="#0F172A"):
         p = FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.08,rounding_size=0.15",
@@ -97,7 +97,7 @@ def make_fig1_v21_arch_and_channel_ablation() -> None:
     box(0.12, 4.55, 9.76, 1.62,
         "1. Strictly Raster-Causal Patch EMA (0.000000 future-patch leak)",
         "Prior-frame EMA:  $S_{f,p,k} = \\gamma_k S_{f-1,p,k} + (1{-}\\gamma_k) u_{f,p,k}$   ($S_{-1}{=}0$)\n"
-        "Pre-$\\tanh$ clock:  $g_{f,k} = \\varepsilon_k^{\\,\\mathrm{fl}} + (1{-}\\varepsilon_k^{\\,\\mathrm{fl}})\\tanh\\!(\\kappa_k\\,\\frac{1}{P}\\,\\sum_p \\mathrm{ReLU}(\\nu_{f,p,k}-\\tau_k))$;  $C_{f,k} = \\sum_{t<f} g_{t,k}$",
+        "Pre-$\\tanh$ clock:  $g_{f,k} = \\varepsilon_k^{\\,\\mathrm{fl}} + (1{-}\\varepsilon_k^{\\,\\mathrm{fl}})\\tanh\\!\\left(\\kappa_k \\cdot \\frac{1}{P} \\ \\sum_{p}\\,\\mathrm{ReLU}(\\nu_{f,p,k}-\\tau_k)\\right)$;  $C_{f,k} = \\sum_{t<f} g_{t,k}$",
         "#F8FAFC", "#64748B")
 
     box(0.12, 2.30, 5.48, 1.92,
@@ -125,9 +125,9 @@ def make_fig1_v21_arch_and_channel_ablation() -> None:
     box(5.86, 0.18, 4.02, 1.78,
         "3b. Unmodified FlashAttn",
         "Write-once immutable KV cache\n"
-        "Zero custom attention kernels\n"
-        "Zero $O(T^2)$ mask at decode\n"
-        "197M 65.5k: 0 clamps, 3.9-4.2x VRAM",
+        "Zero custom kernels or $O(T^2)$ masks\n"
+        "82M v2.1: 2.5$\\times$ DecPk (0 clamps)\n"
+        "197M: 3.0–3.9$\\times$ 4-ch (4.2$\\times$ grafted)",
         "#F0FDFA", C_EMERALD, "#065F46")
 
     for (x0, y0, x1, y1) in [(2.86, 4.55, 2.86, 4.24), (7.87, 4.55, 7.87, 4.24),
@@ -239,49 +239,62 @@ def make_fig2_dedup_compressed_and_cmd() -> None:
     ax1.set_title("(A) Compressed-$t_{\\mathrm{pos}}$ Frame Dedup vs. Patch Evict (3s)")
     ax1.legend(loc="upper right", fontsize=5.95, frameon=True, framealpha=0.95)
 
-    # Panel B: Command-Conditioned Transfer (Stage 14C) + Realized-State (Stage 11A/12A) — 100% JSON-driven!
-    real_ep_mrope = float(np.mean([s11a[s]["pause64_3p2s_T085"]["standard_mrope_2tier_w4"]["fvd_r2plus1d18"] for s in ("42", "101", "202")]))
-    real_ep_sw = float(np.mean([s11a[s]["pause64_3p2s_T085"]["standard_mrope_2tier_w4_sink2_w22"]["fvd_r2plus1d18"] for s in ("42", "101", "202")]))
-    real_ep_jac = float(np.mean([s11a[s]["pause64_3p2s_T085"]["jacobian_2tier_evict_tau0005"]["fvd_r2plus1d18"] for s in ("42", "101", "202")]))
+    # Panel B: Fresh Held-Out Command-Only Rollouts (Stage 17, 3 seeds, 96 rollouts/task) — 100% JSON-driven!
+    s17 = json.loads((RESULTS / "stage17_tmlr_fresh_test.json").read_text())["seeds"]
 
-    cmd_ep_mrope = float(np.mean([s14c[s]["arms"]["standard_mrope_2tier_w4"]["exact_pause64_dense"]["fvd_r2plus1d18"] for s in ("42", "101", "202")]))
-    cmd_ep_sw = float(np.mean([s14c[s]["arms"]["standard_mrope_2tier_w4"]["exact_pause64_sink2_w22"]["fvd_r2plus1d18"] for s in ("42", "101", "202")]))
-    cmd_ep_jac = float(np.mean([s14c[s]["arms"]["jacobian_helical_2tier_w4"]["exact_pause64_evict_tau0005"]["fvd_r2plus1d18"] for s in ("42", "101", "202")]))
+    def _s17_fvd(arm: str, key: str) -> float:
+        return float(np.mean([s17[s]["arms"][arm][key]["fvd_r2plus1d18"] for s in ("42", "101", "202")]))
 
-    real_np_mrope = float(np.mean([s12a[s]["arms"]["standard_mrope_2tier_w4"]["natural_pause_dense"]["fvd_r2plus1d18"] for s in ("42", "101", "202")]))
-    real_np_sw = float(np.mean([s12a[s]["arms"]["standard_mrope_2tier_w4"]["natural_pause_sink2_w22"]["fvd_r2plus1d18"] for s in ("42", "101", "202")]))
-    real_np_jac = float(np.mean([s12a[s]["arms"]["jacobian_helical_2tier_w4"]["natural_pause_evict_tau0005"]["fvd_r2plus1d18"] for s in ("42", "101", "202")]))
+    def _s17_frz(arm: str, key: str) -> int:
+        return int(sum(s17[s]["arms"][arm][key]["exact_freeze_cnt"] for s in ("42", "101", "202")))
 
-    cmd_np_mrope = float(np.mean([s14c[s]["arms"]["standard_mrope_2tier_w4"]["natural_pause_dense"]["fvd_r2plus1d18"] for s in ("42", "101", "202")]))
-    cmd_np_sw = float(np.mean([s14c[s]["arms"]["standard_mrope_2tier_w4"]["natural_pause_sink2_w22"]["fvd_r2plus1d18"] for s in ("42", "101", "202")]))
-    cmd_np_jac = float(np.mean([s14c[s]["arms"]["jacobian_helical_2tier_w4"]["natural_pause_evict_tau0005"]["fvd_r2plus1d18"] for s in ("42", "101", "202")]))
-
-    cats = ["Realized\nExactP64", "Command\nExactP64", "Realized\nNatPause", "Command\nNatPause"]
-    mrope = [real_ep_mrope, cmd_ep_mrope, real_np_mrope, cmd_np_mrope]
-    sinkw = [real_ep_sw, cmd_ep_sw, real_np_sw, cmd_np_sw]
-    jac = [real_ep_jac, cmd_ep_jac, real_np_jac, cmd_np_jac]
+    cats = ["Fresh\nExactP64", "Fresh\nJitterP64", "Fresh\nNatPause32"]
+    mrope = [
+        _s17_fvd("standard_mrope_2tier_w4", "exact_pause64_dense"),
+        _s17_fvd("standard_mrope_2tier_w4", "jittered_pause64_dense"),
+        _s17_fvd("standard_mrope_2tier_w4", "natural_pause_dense"),
+    ]
+    sinkw = [
+        _s17_fvd("standard_mrope_2tier_w4", "exact_pause64_sink2_w22"),
+        _s17_fvd("standard_mrope_2tier_w4", "jittered_pause64_sink2_w22"),
+        _s17_fvd("standard_mrope_2tier_w4", "natural_pause_sink2_w22"),
+    ]
+    ch4 = [
+        _s17_fvd("jacobian_helical_2tier_w4", "exact_pause64_evict_tau0005"),
+        _s17_fvd("jacobian_helical_2tier_w4", "jittered_pause64_evict_tau0005"),
+        _s17_fvd("jacobian_helical_2tier_w4", "natural_pause_evict_tau0005"),
+    ]
+    v21 = [
+        _s17_fvd("event_evict_2ch_nope_2tier_w4", "exact_pause64_evict_tau0005"),
+        _s17_fvd("event_evict_2ch_nope_2tier_w4", "jittered_pause64_evict_tau0005"),
+        _s17_fvd("event_evict_2ch_nope_2tier_w4", "natural_pause_evict_tau0005"),
+    ]
 
     xs = np.arange(len(cats))
-    w = 0.25
-    ax2.bar(xs - w, mrope, w, color=C_SLATE, label="M-RoPE (2-tier, 52-53% KV)")
-    ax2.bar(xs, sinkw, w, color=C_AMBER, label="M-RoPE + Sink+W (14.8-21.4% KV)")
-    ax2.bar(xs + w, jac, w, color=C_TEAL, label="4-ch (1,1,1) ($\\tau{=}.005$, 6.4-12.3% KV)")
+    w = 0.20
+    ax2.bar(xs - 1.5 * w, mrope, w, color=C_SLATE, label="M-RoPE (dense, 52-53% KV)")
+    ax2.bar(xs - 0.5 * w, sinkw, w, color=C_AMBER, label="M-RoPE + Sink+W (15-21% KV)")
+    ax2.bar(xs + 0.5 * w, ch4, w, color=C_BLUE, label="4-ch (1,1,1) ($\\tau{=}.005$, 6.5-22%)")
+    ax2.bar(xs + 1.5 * w, v21, w, color=C_TEAL, label="v2.1 2-ch+2NoPE ($\\tau{=}.005$, 6.5-22%)")
 
-    ax2.text(xs[0] - w, mrope[0] + 2, "60/96", ha="center", fontsize=6.3, color=C_RED, fontweight="bold")
-    ax2.text(xs[0] + w, jac[0] + 2, "0/96", ha="center", fontsize=6.3, color=C_TEAL, fontweight="bold")
-    ax2.text(xs[1] - w, mrope[1] + 2, "67/96", ha="center", fontsize=6.3, color=C_RED, fontweight="bold")
-    ax2.text(xs[1] + w, jac[1] + 2, "0/96", ha="center", fontsize=6.3, color=C_TEAL, fontweight="bold")
-    ax2.text(xs[3] + w, jac[3] + 2.5, "+6.7pp\nacc60", ha="center", fontsize=6.0, color=C_TEAL, fontweight="bold")
+    frz_m = _s17_frz("standard_mrope_2tier_w4", "exact_pause64_dense")
+    frz_s = _s17_frz("standard_mrope_2tier_w4", "exact_pause64_sink2_w22")
+    frz_v = _s17_frz("event_evict_2ch_nope_2tier_w4", "exact_pause64_evict_tau0005")
+    ax2.text(xs[0] - 1.5 * w, mrope[0] + 2.2, f"{frz_m}/96", ha="center", fontsize=6.0, color=C_RED, fontweight="bold")
+    ax2.text(xs[0] - 0.5 * w + 0.045, sinkw[0] + 3.0, f"{frz_s}/96", ha="center", fontsize=5.8, color="#B45309", fontweight="bold")
+    ax2.text(xs[0] + 1.5 * w + 0.025, v21[0] + 2.4, f"{frz_v}/96", ha="center", fontsize=6.0, color=C_TEAL, fontweight="bold")
+    ax2.text(xs[1] + 1.5 * w + 0.045, v21[1] + 2.4, "+6.8pp\nacc60", ha="center", fontsize=5.7, color=C_TEAL, fontweight="bold")
+    ax2.text(xs[2] + 1.5 * w + 0.035, v21[2] + 2.4, "+5.0pp\nacc60", ha="center", fontsize=5.7, color=C_TEAL, fontweight="bold")
 
     ax2.set_xticks(xs)
     ax2.set_xticklabels(cats, fontsize=7.6)
-    ax2.set_ylim(55, 174)
+    ax2.set_ylim(55, 178)
     ax2.set_ylabel("K400 R(2+1)D-18 FVD ($\\downarrow$, 3 seeds)")
-    ax2.set_title("(B) Realized-State vs. Command-Conditioned Rollouts")
-    ax2.legend(loc="upper left", fontsize=6.0, frameon=True, framealpha=0.95)
-    ax2.text(0.98, 0.96, "Moving Wrist-Cam (berkeley_rpt, 3s):\nEvicted 13.4% KV = 22.74 dB\nvs. M-RoPE 20.66 dB (+2.07 dB)",
-             transform=ax2.transAxes, ha="right", va="top", fontsize=6.05, color="#0F172A",
-             bbox=dict(boxstyle="round,pad=0.22", fc="#F8FAFC", ec="#94A3B8", lw=0.7))
+    ax2.set_title("(B) Fresh Held-Out Command-Only Rollouts (96/task)")
+    ax2.legend(loc="upper left", fontsize=5.65, frameon=True, framealpha=0.95)
+    ax2.text(0.985, 0.965, "Moving Wrist-Cam (Berkeley RPT, 3s):\n4-ch ($\\tau{=}.05$, 13.4% KV) = 22.74 dB\nvs. M-RoPE 20.66 (+2.07; mot 14.89)",
+             transform=ax2.transAxes, ha="right", va="top", fontsize=5.75, color="#0F172A",
+             bbox=dict(boxstyle="round,pad=0.20", fc="#F8FAFC", ec="#94A3B8", lw=0.7))
 
     fig.savefig(FIG_DIR / "fig_v21_dedup_and_cmd.pdf", bbox_inches="tight")
     plt.close(fig)

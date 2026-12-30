@@ -1,11 +1,28 @@
 cff-version: 1.2.0
-message: "If you use Helical M-RoPE in your research, please cite it as below."
-title: "Helical M-RoPE: Event-Clock Temporal Indexing and Trainable Physical KV Eviction for Causal Video World Models"
-version: "1.1.0"
-date-released: "2026-12-28"
+message: "If you use Helical M-RoPE / Event-Clock Attention in your research, please cite it as below."
+title: "Event-Clock Attention and Key-Folded Novelty Bias for Trainable Physical KV Eviction in Causal Video World Models"
+version: "2.2.0"
+date-released: "2026-12-30"
 license: MIT
 repository-code: "https://github.com/metanoetes/helical-mrope"
 authors:
   - family-names: "Wei"
     given-names: "Peter"
     website: "https://peterwei.org"
+abstract: >-
+  Event-Clock Attention with Key-Folded Log-Novelty Bias (Helical M-RoPE)
+  couples a strictly raster-causal patch-matched event clock with a two-channel
+  key-folded log-novelty softmax bias inside a role-split two-tier KV layout
+  executing in 100% unmodified FlashAttention and FlexAttention. Redundant
+  static patches are trained to carry vanishing softmax mass and are physically
+  compacted out of GPU HBM in place via a zero-mask finite sentinel, preserving
+  distant scene memory while accelerating batched causal video world-model
+  decoding.
+keywords:
+  - video-world-models
+  - event-clock-attention
+  - kv-cache-eviction
+  - rotary-position-embedding
+  - m-rope
+  - transformers
+  - flash-attention

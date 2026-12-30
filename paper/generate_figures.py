@@ -495,11 +495,11 @@ def build_fig5_qualitative_flagship():
     row_labels = [
         "Ground Truth\n(3.2s @ 5fps)",
         "Copy Last Frame\n(32/32 frozen)",
-        "M-RoPE (w2)\n(11/32 frozen)",
+        "M-RoPE (1-tier W=2)\n(11/32 frozen)",
         "M-RoPE (2-tier)\n(11/32 frozen)",
         "M-RoPE (2-tier)\n+ Sink+W (15/32)",
-        "Jacobian (2-tier)\ndense (0/32 frz)",
-        "Jacobian (2-tier)\n94.1% evict (0/32)",
+        "Event-Clock 4-ch\ndense (0/32 frz)",
+        "Event-Clock 4-ch\n94.1% evict (0/32)",
     ]
     time_lbls = [f"+{(fi + 1) * 0.2:.1f}s" for fi in cols]
 
@@ -603,7 +603,7 @@ def build_fig6_systems_roofline():
     for b, v in zip(b2, e2e_spd):
         axes[0].text(b.get_x() + b.get_width() / 2, v + 0.07, f"{v:.2f}×", ha="center", va="bottom",
                      rotation=90, fontsize=7.2, fontweight="bold", color="#0F766E")
-    axes[0].set_ylim(0.0, 3.85)
+    axes[0].set_ylim(0.0, 4.15)
     axes[0].set_xlim(-0.58, 6.58)
     axes[0].set_xticks(x)
     axes[0].set_xticklabels(cfgs, fontsize=7.2)
@@ -613,7 +613,7 @@ def build_fig6_systems_roofline():
 
     # --- Panel B: Live Decode Peak VRAM & Physical KV Compression ---
     e2e = s7a["part3_hybrid_fp8_bf16_dekker_audit"]["end_to_end_12layer_droid_144f_n8"]
-    vram_lbls = ["B16\nDecPk", "B32\nDecPk", "B1\nKV/4g", "B16\nKV/4g", "144f\n+FP8", "P64\n+FP8"]
+    vram_lbls = ["B16\nDecPk", "B32\nDecPk", "B1\nKV/4g", "B16\nKV/4g", "82M\n144f\n+FP8", "82M\nP64\n+FP8"]
     vram_vals = [
         s13a["B16_pf1024_gf16"]["jac_evict_tau005"]["decode_peak_vram_ratio_vs_2tier"],
         s13a["B32_pf1024_gf16"]["jac_evict_tau005"]["decode_peak_vram_ratio_vs_2tier"],
@@ -629,15 +629,15 @@ def build_fig6_systems_roofline():
         axes[1].text(b.get_x() + b.get_width() / 2, v + 0.65, f"{v:.1f}×", ha="center", va="bottom", fontsize=7.5, fontweight="bold")
     axes[1].set_ylim(0, 33.5)
     axes[1].set_xticks(xv)
-    axes[1].set_xticklabels(vram_lbls, fontsize=7.2)
+    axes[1].set_xticklabels(vram_lbls, fontsize=6.9)
     axes[1].set_ylabel("Memory Reduction Factor ↑", fontsize=8.4)
     axes[1].set_title("(B) Live VRAM & Hybrid FP8 Cut", fontsize=9.0)
     h_leg = [
-        patches.Patch(facecolor=C_NAIVE, edgecolor="#0F172A", lw=0.5, label="DecPeak vs. 2T"),
-        patches.Patch(facecolor=C_JAC, edgecolor="#0F172A", lw=0.5, label="Alloc KV vs. 4g"),
-        patches.Patch(facecolor=C_JAC_EV, edgecolor="#0F172A", lw=0.5, label="PhysKV + FP8"),
+        patches.Patch(facecolor=C_NAIVE, edgecolor="#0F172A", lw=0.5, label="197M DecPk vs. 2T (2-tier)"),
+        patches.Patch(facecolor=C_JAC, edgecolor="#0F172A", lw=0.5, label="197M AllocKV vs. 4g (all-arch)"),
+        patches.Patch(facecolor=C_JAC_EV, edgecolor="#0F172A", lw=0.5, label="82M PhysKV+FP8 vs. 4g"),
     ]
-    axes[1].legend(handles=h_leg, loc="upper left", fontsize=6.4, handletextpad=0.35, labelspacing=0.22, framealpha=0.95)
+    axes[1].legend(handles=h_leg, loc="upper left", fontsize=5.8, handletextpad=0.35, labelspacing=0.22, framealpha=0.95)
 
     fp8 = s7a["part3_hybrid_fp8_bf16_dekker_audit"]["82m_droid_trained_dhead64"]
     horizons = ["144f\n(9.2k)", "512f\n(32.8k)", "1024f\n(65.5k)"]

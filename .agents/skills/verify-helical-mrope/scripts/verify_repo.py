@@ -50,7 +50,7 @@ def gate_1_frozen_artifacts() -> None:
 
 
 def gate_2_pytest_suite(full: bool = False) -> None:
-    label = "Full 179-test suite" if full else "Core 29-test causality/2-ch/factorial/KV suite"
+    label = "Full 185-test suite" if full else "Core 29-test causality/2-ch/factorial/KV suite"
     print(f"\n=== Gate 2: {label} (pytest) ===")
     env = os.environ.copy()
     env["PYTHONPATH"] = str(ROOT) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
@@ -65,17 +65,17 @@ def gate_2_pytest_suite(full: bool = False) -> None:
 
 
 def gate_3_manuscript_and_guards(skip_pdf: bool = False) -> None:
-    print("\n=== Gate 3: Camera-Ready Sync, Regression-String Guards & Double-Blind Hygiene ===")
-    tex = (ROOT / "paper" / "main_v2_compact.tex").read_text()
-    bbl = (ROOT / "paper" / "main_v2_compact.bbl").read_text()
+    print("\n=== Gate 3: Canonical Preprint Sync, Regression-String Guards & Double-Blind Hygiene ===")
+    tex = (ROOT / "paper" / "main.tex").read_text()
+    bbl = (ROOT / "paper" / "main.bbl").read_text()
     readme = (ROOT / "README.md").read_text()
     paper_md = (ROOT / "PAPER.md").read_text()
 
-    assert "\\anonymousfalse" in tex, "paper/main_v2_compact.tex must default to \\anonymousfalse"
-    assert "D_{\\mathrm{KL}}" in tex, "paper/main_v2_compact.tex must explicitly define D_KL!"
+    assert "\\anonymousfalse" in tex, "paper/main.tex must default to \\anonymousfalse"
+    assert "D_{\\mathrm{KL}}" in tex, "paper/main.tex must explicitly define D_KL!"
 
     # Regression guards against previously retracted/stale strings
-    for name, content in [("README.md", readme), ("main_v2_compact.tex", tex)]:
+    for name, content in [("README.md", readme), ("PAPER.md", paper_md), ("paper/main.tex", tex)]:
         for forbidden in ("17.96 GB", "34.79 GB", "while training ~14% faster"):
             assert forbidden not in content, f"Forbidden stale string {forbidden!r} reappeared in {name}!"
     assert "while training `~14%` faster" not in paper_md, "Retracted '~14% faster' claim reappeared in PAPER.md!"
@@ -89,11 +89,11 @@ def gate_3_manuscript_and_guards(skip_pdf: bool = False) -> None:
             k = key.strip()
             if k:
                 cited.add(k)
-    bbl_keys = set(re.findall(r"\\bibitem\{([^}]+)\}", bbl))
+    bbl_keys = set(re.findall(r"\\bibitem(?:\[[^\]]*\])?\{([^}]+)\}", bbl))
     missing = cited - bbl_keys
     extra = bbl_keys - cited
-    assert not missing and not extra, f"main_v2_compact.tex <-> .bbl mismatch! missing={missing}, extra={extra}"
-    print(f"  [OK] paper/main_v2_compact.tex <-> .bbl exact 1-to-1 bijection ({len(cited)} citations).")
+    assert not missing and not extra, f"paper/main.tex <-> paper/main.bbl mismatch! missing={missing}, extra={extra}"
+    print(f"  [OK] paper/main.tex <-> paper/main.bbl exact 1-to-1 bijection ({len(cited)} citations).")
 
     if skip_pdf:
         print("  [SKIP] Skipping tectonic double-blind PDF compile (--skip-pdf).")
@@ -108,18 +108,20 @@ def gate_3_manuscript_and_guards(skip_pdf: bool = False) -> None:
     with tempfile.TemporaryDirectory() as td_str:
         td = pathlib.Path(td_str)
         pdir = ROOT / "paper"
-        shutil.copy(pdir / "main_v2_compact.tex", td / "main_v2_compact.tex")
+        shutil.copy(pdir / "main.tex", td / "main.tex")
         shutil.copy(pdir / "references.bib", td / "references.bib")
+        shutil.copy(pdir / "tmlr.sty", td / "tmlr.sty")
+        shutil.copy(pdir / "tmlr.bst", td / "tmlr.bst")
         shutil.copytree(pdir / "figures", td / "figures")
-        (td / "main_v2_compact.tex").write_text(tex.replace("\\anonymousfalse", "\\anonymoustrue", 1))
-        res = _run([tectonic, "--keep-intermediates", "--keep-logs", "main_v2_compact.tex"], cwd=td, check=False)
+        (td / "main.tex").write_text(tex.replace("\\anonymousfalse", "\\anonymoustrue", 1))
+        res = _run([tectonic, "--keep-intermediates", "--keep-logs", "main.tex"], cwd=td, check=False)
         if res.returncode != 0:
             raise AssertionError(f"Anonymous tectonic build failed:\n{res.stdout}\n{res.stderr}")
-        log_txt = (td / "main_v2_compact.log").read_text(errors="ignore")
+        log_txt = (td / "main.log").read_text(errors="ignore")
         bad_log = [ln for ln in log_txt.splitlines() if re.search(r"Overfull|Undefined|Multiply", ln)]
         assert not bad_log, "Overfull/Undefined warnings in anonymous build:\n" + "\n".join(bad_log[:10])
-        anon_bbl = (td / "main_v2_compact.bbl").read_text()
-        anon_pdf_txt = _run([pdftotext, str(td / "main_v2_compact.pdf"), "-"], cwd=td).stdout
+        anon_bbl = (td / "main.bbl").read_text()
+        anon_pdf_txt = _run([pdftotext, str(td / "main.pdf"), "-"], cwd=td).stdout
         pat = r"(Peter\s+Wei|peterwei|metanoetes|github\.com|huggingface\.co)"
         leaks_bbl = re.findall(pat, anon_bbl, re.I)
         leaks_pdf = re.findall(pat, anon_pdf_txt, re.I)
@@ -129,7 +131,7 @@ def gate_3_manuscript_and_guards(skip_pdf: bool = False) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--full", action="store_true", help="Run all 179 pytest tests instead of 29 core tests")
+    parser.add_argument("--full", action="store_true", help="Run all 185 pytest tests instead of 29 core tests")
     parser.add_argument("--skip-pdf", action="store_true", help="Skip live tectonic double-blind PDF check")
     args = parser.parse_args()
     t0 = time.perf_counter()

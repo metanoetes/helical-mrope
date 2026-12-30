@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "helical-mrope"
-version = "1.0.0"
-description = "Event-Clock and Riemannian-Jacobian Helical M-RoPE for Causal 2D+T Video World Models"
+version = "2.2.0"
+description = "Event-Clock Attention and Key-Folded Novelty Bias for Trainable Physical KV Eviction in Causal Video World Models"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
