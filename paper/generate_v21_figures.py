@@ -97,7 +97,7 @@ def make_fig1_v21_arch_and_channel_ablation() -> None:
     box(0.12, 4.55, 9.76, 1.62,
         "1. Strictly Raster-Causal Patch EMA (0.000000 future-patch leak)",
         "Prior-frame EMA:  $S_{f,p,k} = \\gamma_k S_{f-1,p,k} + (1{-}\\gamma_k) u_{f,p,k}$   ($S_{-1}{=}0$)\n"
-        "Pre-$\\tanh$ clock:  $g_{f,k} = \\varepsilon_k^{\\,\\mathrm{fl}} + (1{-}\\varepsilon_k^{\\,\\mathrm{fl}})\\tanh\\!(\\kappa_k\\,\\frac{1}{P}\\sum_p \\mathrm{ReLU}(\\nu_{f,p,k}-\\tau_k))$;  $C_{f,k} = \\sum_{t<f} g_{t,k}$",
+        "Pre-$\\tanh$ clock:  $g_{f,k} = \\varepsilon_k^{\\,\\mathrm{fl}} + (1{-}\\varepsilon_k^{\\,\\mathrm{fl}})\\tanh\\!(\\kappa_k\\,\\frac{1}{P}\\,\\sum_p \\mathrm{ReLU}(\\nu_{f,p,k}-\\tau_k))$;  $C_{f,k} = \\sum_{t<f} g_{t,k}$",
         "#F8FAFC", "#64748B")
 
     box(0.12, 2.30, 5.48, 1.92,
@@ -180,7 +180,7 @@ def make_fig1_v21_arch_and_channel_ablation() -> None:
     h1, l1 = ax2.get_legend_handles_labels()
     h2, l2 = ax2_r.get_legend_handles_labels()
     ax2.legend(h1 + h2, l1 + l2, loc="upper right", fontsize=5.8, frameon=True, framealpha=0.96, handlelength=1.4)
-    ax2.text(0.015, 0.975, "H16-A1/A2 PASS (mean):\n+2 NoPE > v2.0 (-0.045 DO,\n+0.18 Swap 3/3s, 0/96 frz,\n$\\alpha_{\\mathrm{p95}}{=}.0115$); $\\approx$(1,0,1)",
+    ax2.text(0.015, 0.975, "H16-A1/A2 PASS (mean):\n+2 NoPE > v2.0 (-0.045 DO,\n+0.18 Swap 3/3d 2/3e, 0/96 frz,\n$\\alpha_{\\mathrm{p95}}{=}.0115$); $\\approx$(1,0,1)",
              transform=ax2.transAxes, ha="left", va="top", fontsize=5.65, color=C_TEAL, fontweight="bold",
              bbox=dict(boxstyle="round,pad=0.18", fc="#ECFDF5", ec=C_TEAL, lw=0.75))
 
@@ -223,9 +223,9 @@ def make_fig2_dedup_compressed_and_cmd() -> None:
     do_sw = float(np.mean([s12a[s]["arms"]["standard_mrope_2tier_w4"]["tf_144f_sink2_w22"]["distant_only_reexp"] for s in ("42", "101", "202")]))
 
     ax1.scatter([kv_111], [do_111], color=C_BLUE, marker="D", s=55, zorder=5, label=f"4-ch (1,1,1) $\\tau{{=}}.005$ ({kv_111:.1f}% KV)")
-    ax1.scatter([kv_101], [do_101], color=C_EMERALD, marker="*", s=95, zorder=5, label=f"4-ch (1,0,1) $\\tau{{=}}.005$ ({kv_101:.2f}% KV)")
+    ax1.scatter([kv_101], [do_101], color=C_EMERALD, marker="*", s=95, zorder=5, label=f"4-ch (1,0,1) $\\tau{{=}}.005$ ({kv_101:.1f}% KV)")
     ax1.scatter([kv_v21], [do_v21], color=C_TEAL, marker="P", s=75, zorder=6, label=f"v2.1 2-ch+2NoPE $\\tau{{=}}.005$ ({kv_v21:.1f}% KV)")
-    ax1.scatter([kv_sw], [do_sw], color=C_AMBER, marker="v", s=55, zorder=5, label=f"M-RoPE + Sink+W ({kv_sw:.2f}% KV)")
+    ax1.scatter([kv_sw], [do_sw], color=C_AMBER, marker="v", s=55, zorder=5, label=f"M-RoPE + Sink+W ({kv_sw:.1f}% KV)")
 
     ax1.annotate("Full-stream VQFrac 0.45:\n144f Ov explodes 1.18$\\to$1.74",
                  xy=(kv[-1], do_fs[-1]), xytext=(22.0, 3.80), fontsize=6.4, fontweight="bold", color=C_RED,

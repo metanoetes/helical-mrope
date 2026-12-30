@@ -119,7 +119,8 @@ def _get_flex_block_mask(
     sink_frames: int,
     device: torch.device,
 ) -> Any:
-    key = (device.type, device.index, int(T), int(P), int(w_frames), int(sink_frames))
+    dev_idx = 0 if (device.type == "cuda" and device.index is None) else device.index
+    key = (device.type, dev_idx, int(T), int(P), int(w_frames), int(sink_frames))
     bm = _FLEX_BLOCK_MASK_CACHE.get(key)
     if bm is None:
         bm = _build_flex_block_mask_eager(T, P, w_frames, sink_frames, device)
