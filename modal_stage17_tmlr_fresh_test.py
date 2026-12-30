@@ -149,7 +149,7 @@ def _frechet_distance(feats_g: Any, feats_r: Any) -> float:
     single_use_containers=True,
     volumes={"/vol": vol},
 )
-def train_cmd_v21_seed(seed: int, steps: int = 3000) -> Dict[str, Any]:
+def train_cmd_v21_seed(seed: int, steps: int = 3000, force_retrain: bool = False) -> Dict[str, Any]:
     """Train 81.91M command-only `event_evict_2ch_nope_2tier_w4` (`v2.1`) for ONE seed (zero test leakage)."""
     import sys
     import numpy as np
@@ -168,7 +168,9 @@ def train_cmd_v21_seed(seed: int, steps: int = 3000) -> Dict[str, Any]:
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
     torch.set_float32_matmul_precision("high")
-    mgqa.USE_FLEX_ATTENTION = True
+    # PyTorch 2.5.1 fused FlexAttention GQA backward silently corrupts gradients; compiled CUTLASS SDPA
+    # matches eager gradients bit-closely (gn 11.0557 vs 11.0580, 0 NaNs, 0 graph breaks).
+    mgqa.USE_FLEX_ATTENTION = False
     mgqa.FORCE_REPEAT_KV_FOR_SDPA = False
     vol.reload()
 
@@ -177,11 +179,11 @@ def train_cmd_v21_seed(seed: int, steps: int = 3000) -> Dict[str, Any]:
     ckpt_dir.mkdir(parents=True, exist_ok=True)
     ckpt_path = ckpt_dir / f"{arm}_82m_cmdact_s{steps}_seed{seed}.pt"
 
-    if ckpt_path.exists():
+    if (not force_retrain) and ckpt_path.exists():
         ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
         bv_ck = float(ck.get("best_val", float("nan")))
-        if math.isfinite(bv_ck) and bv_ck < 100.0:
-            print(f"[Stage 17 Train] Reusing cached {ckpt_path.name} (best={bv_ck:.4f})", flush=True)
+        if math.isfinite(bv_ck) and bv_ck < 2.2:
+            print(f"[Stage 17 Train] Reusing healthy cached {ckpt_path.name} (best={bv_ck:.4f})", flush=True)
             return {
                 "arm": arm,
                 "seed": seed,
@@ -193,6 +195,10 @@ def train_cmd_v21_seed(seed: int, steps: int = 3000) -> Dict[str, Any]:
                 "n_skipped_nan": ck.get("n_skipped_nan", 0),
                 "est_cost_usd": 0.0,
             }
+        print(
+            f"[Stage 17 Train] Rejecting degraded cached {ckpt_path.name} (best={bv_ck:.4f} >= 2.2); retraining cleanly.",
+            flush=True,
+        )
 
     index = json.loads((data_dir / "index.json").read_text())
     all_tokens = torch.load(data_dir / "tokens_i16.pt", map_location="cpu", weights_only=True)
@@ -249,7 +255,6 @@ def train_cmd_v21_seed(seed: int, steps: int = 3000) -> Dict[str, Any]:
         betas=(0.9, 0.95),
         fused=True,
     )
-    mgqa.prewarm_flex_block_masks(24, 64, ((2, 0), (4, 0)), device)
     run_m = torch.compile(model)
 
     rng_tr = np.random.default_rng(3000 + 37 * seed)
@@ -328,8 +333,17 @@ def train_cmd_v21_seed(seed: int, steps: int = 3000) -> Dict[str, Any]:
                     f"(best={best_val:.4f}@{best_step}) | nan={n_skipped_nan} | {time.time()-t_tr0:.1f}s",
                     flush=True,
                 )
+            if step == 1000 and (not math.isfinite(v_ov) or v_ov > 2.8 or n_skipped_nan > 20):
+                raise RuntimeError(
+                    f"[Stage 17 Fail-Fast] Unhealthy training at step 1000 for seed={seed}: "
+                    f"val={v_ov:.4f}, n_skipped_nan={n_skipped_nan}"
+                )
 
     train_s = time.time() - t_tr0
+    if not (math.isfinite(best_val) and best_val < 2.2):
+        raise RuntimeError(
+            f"[Stage 17 Health Guard] Refusing to save degraded checkpoint for seed={seed}: best_val={best_val:.4f}"
+        )
     if best_sd is not None:
         model.load_state_dict(best_sd)
     model.set_jacobian_eps(1e-4)
@@ -1238,7 +1252,7 @@ def bench_trained_82m_systems_h100(seed: int = 42, steps: int = 3000) -> Dict[st
         torch.cuda.reset_peak_memory_stats(device)
 
         r_grid = torch.arange(8, device=device, dtype=torch.float32).repeat_interleave(8)
-        c_grid = torch.arange(8, device=device, dtype=torch.float32).repeat_interleave(8)
+        c_grid = torch.arange(8, device=device, dtype=torch.float32).repeat(8)
         gen_rng = torch.Generator(device=device).manual_seed(42)
         next_tok = torch.multinomial(torch.softmax(last_lg.float() / 0.85, dim=-1), num_samples=1, generator=gen_rng).squeeze(-1)
 
@@ -1549,7 +1563,7 @@ def bench_trained_82m_systems_h100(seed: int = 42, steps: int = 3000) -> Dict[st
         torch.cuda.reset_peak_memory_stats(device)
 
         r_grid = torch.arange(8, device=device, dtype=torch.float32).repeat_interleave(8)
-        c_grid = torch.arange(8, device=device, dtype=torch.float32).repeat_interleave(8)
+        c_grid = torch.arange(8, device=device, dtype=torch.float32).repeat(8)
         gen_rng = torch.Generator(device=device).manual_seed(42)
         next_tok = torch.multinomial(torch.softmax(last_lg.float() / 0.85, dim=-1), num_samples=1, generator=gen_rng).squeeze(-1)
 
@@ -1715,15 +1729,23 @@ def bench_trained_82m_systems_h100(seed: int = 42, steps: int = 3000) -> Dict[st
 
 
 @app.local_entrypoint()
-def main(part: str = "all", steps: int = 3000) -> None:
+def main(part: str = "all", steps: int = 3000, force_retrain: bool = False) -> None:
     import numpy as np
     from helical_mrope.stage17_eval import paired_episode_bootstrap_ci, seed_mean_sd_ci
 
     out: Dict[str, Any] = {"stage": "17_tmlr_fresh_heldout_test", "locked_arm": LOCKED_ARM, "locked_tau": LOCKED_TAU}
     total_cost = 0.0
 
+    if part == "train_seed42":
+        r42 = train_cmd_v21_seed.remote(seed=42, steps=steps, force_retrain=force_retrain)
+        print(f"[Stage 17 Seed-42 Preflight] {json.dumps(r42, indent=2)}", flush=True)
+        return
+
     if part in ("train_v21", "all"):
-        handles = [(sd, train_cmd_v21_seed.spawn(seed=sd, steps=steps)) for sd in (42, 101, 202)]
+        handles = [
+            (sd, train_cmd_v21_seed.spawn(seed=sd, steps=steps, force_retrain=force_retrain))
+            for sd in (42, 101, 202)
+        ]
         tr_res = {}
         for sd, h in handles:
             r = h.get()

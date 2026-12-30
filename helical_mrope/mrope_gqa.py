@@ -72,6 +72,26 @@ USE_FLEX_ATTENTION: bool = True
 FORCE_REPEAT_KV_FOR_SDPA: bool = False
 
 
+def _parse_torch_version_xy(version_str: str) -> Tuple[int, int]:
+    parts = version_str.split("+", 1)[0].split(".")
+    try:
+        return int(parts[0]), int(parts[1])
+    except Exception:
+        return (0, 0)
+
+
+# PyTorch 2.5.x Inductor `flex_attention(..., enable_gqa=True)` backward silently
+# corrupts gradients (~2.3x norm blowup and sign flips) when fused with 0 graph breaks.
+_TORCH_VERSION_XY: Tuple[int, int] = _parse_torch_version_xy(torch.__version__)
+_FLEX_BACKWARD_GQA_SAFE: bool = _TORCH_VERSION_XY >= (2, 6)
+
+
+def _flex_attn_safe_for_qkv(q: torch.Tensor, k: torch.Tensor) -> bool:
+    if torch.is_grad_enabled() and (q.shape[1] != k.shape[1]) and (not _FLEX_BACKWARD_GQA_SAFE):
+        return False
+    return True
+
+
 @torch.compiler.disable
 def _build_flex_block_mask_eager(
     T: int,
@@ -152,6 +172,7 @@ def _gqa_frame_window_sdpa(
         and q.is_cuda
         and T >= 128
         and (T % 128 == 0)
+        and _flex_attn_safe_for_qkv(q, k)
     ):
         # Inside torch.compile(model) (all Phase 1-3 training runs): fuse flex_attention directly into the graph!
         if torch.compiler.is_compiling():
@@ -1399,7 +1420,12 @@ class HelicalMRoPEGQA(nn.Module):
                     out_parts.append(out_mem)
 
                 if use_split_ruler and self.ruler_window_tuple is not None:
-                    can_flex_rul = (prefix_len == 0) and (suffix_len == 0) and (not block_causal_frames)
+                    can_flex_rul = (
+                        (prefix_len == 0)
+                        and (suffix_len == 0)
+                        and (not block_causal_frames)
+                        and (not torch.is_grad_enabled() or G == 1 or _FLEX_BACKWARD_GQA_SAFE)
+                    )
                     f_diff = None if (can_flex_rul and USE_FLEX_ATTENTION and HAS_FLEX_ATTENTION and q_full.is_cuda and T >= 128 and T % 128 == 0) else (tok_fid.unsqueeze(1) - tok_fid.unsqueeze(0))
                     for r_off, w_frames in enumerate(self.ruler_window_tuple):
                         kv_i = n_mem_kv + r_off

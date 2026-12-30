@@ -160,3 +160,28 @@ def test_v21_cmdonly_82m_config_alignment_and_tau0005_compacted_parity() -> None
     max_diff = float((ref_s - comp_s).abs().max().item())
     assert max_diff < 1e-4, f"v2.1 tau=0.005 compacted vs masked parity drift: {max_diff}"
     assert torch.equal(ref_s.argmax(dim=-1), comp_s.argmax(dim=-1))
+
+
+def test_flex_attention_gqa_backward_version_guard() -> None:
+    import helical_mrope.mrope_gqa as mgqa
+
+    assert mgqa._parse_torch_version_xy("2.5.1+cu124") == (2, 5)
+    assert mgqa._parse_torch_version_xy("2.6.0") == (2, 6)
+    assert mgqa._parse_torch_version_xy("2.10.1a0+git123") == (2, 10)
+
+    q_gqa = torch.zeros(1, 3, 128, 64)
+    k_gqa = torch.zeros(1, 1, 128, 64)
+    q_mha = torch.zeros(1, 1, 128, 64)
+    orig_safe = mgqa._FLEX_BACKWARD_GQA_SAFE
+    try:
+        mgqa._FLEX_BACKWARD_GQA_SAFE = False
+        with torch.enable_grad():
+            assert not mgqa._flex_attn_safe_for_qkv(q_gqa, k_gqa)
+            assert mgqa._flex_attn_safe_for_qkv(q_mha, k_gqa)
+        with torch.no_grad():
+            assert mgqa._flex_attn_safe_for_qkv(q_gqa, k_gqa)
+        mgqa._FLEX_BACKWARD_GQA_SAFE = True
+        with torch.enable_grad():
+            assert mgqa._flex_attn_safe_for_qkv(q_gqa, k_gqa)
+    finally:
+        mgqa._FLEX_BACKWARD_GQA_SAFE = orig_safe
