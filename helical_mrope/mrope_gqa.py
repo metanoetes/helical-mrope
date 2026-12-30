@@ -66,7 +66,7 @@ except Exception:
     flex_attention = None  # type: ignore[assignment]
     HAS_FLEX_ATTENTION = False
 
-_FLEX_BLOCK_MASK_CACHE: Dict[Tuple[str, int, int, int, int], Any] = {}
+_FLEX_BLOCK_MASK_CACHE: Dict[Tuple[str, Optional[int], int, int, int, int], Any] = {}
 _COMPILED_FLEX_ATTN: Optional[Any] = None
 USE_FLEX_ATTENTION: bool = True
 FORCE_REPEAT_KV_FOR_SDPA: bool = False
@@ -119,7 +119,11 @@ def _get_flex_block_mask(
     sink_frames: int,
     device: torch.device,
 ) -> Any:
-    dev_idx = 0 if (device.type == "cuda" and device.index is None) else device.index
+    dev_idx = (
+        torch.cuda.current_device()
+        if (device.type == "cuda" and device.index is None)
+        else device.index
+    )
     key = (device.type, dev_idx, int(T), int(P), int(w_frames), int(sink_frames))
     bm = _FLEX_BLOCK_MASK_CACHE.get(key)
     if bm is None:
