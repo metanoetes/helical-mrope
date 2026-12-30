@@ -307,7 +307,7 @@ Peter Wei.
 \newblock Helical state-gated rotary position embeddings: Event-driven phase
   transport inside unmodified {FlashAttention}.
 \newblock \url{https://github.com/metanoetes/state-gated-rope}, 2026.
-\newblock Release v0.6.0.
+\newblock Release v0.6.13.
 
 \bibitem{wei2025videorope}
 Xilin Wei, Xiaoran Liu, Yuhang Zang, Xiaoyi Dong, Pan Zhang, Yuhang Cao, Jian

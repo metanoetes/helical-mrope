@@ -10,7 +10,7 @@
 
 ## Abstract
 
-Autoregressive video Transformers incur quadratic KV-cache growth and wall-clock temporal phase drift across variable frame rates (`3×–4×` FPS), natural and idle pauses, and long-horizon rollouts (`5×–6×` training length). Offline frequency rescaling (`YaRN-T`) requires horizon/FPS foreknowledge; fixed-window truncation (`StreamingLLM` / `Sink+W`) bounds memory only by discarding distant scene history; and front-end frame deduplication cannot evict static background patches inside active frames or survive sensor jitter at a single threshold.
+Autoregressive video Transformers incur linear KV-cache memory growth, quadratic attention compute, and wall-clock temporal phase drift across variable frame rates (`3×–4×` FPS), natural and idle pauses, and long-horizon rollouts (`5×–6×` training length). Offline frequency rescaling (`YaRN-T`) requires horizon/FPS foreknowledge; fixed-window truncation (`StreamingLLM` / `Sink+W`) bounds memory only by discarding distant scene history; and front-end frame deduplication cannot evict static background patches inside active frames or survive sensor jitter at a single threshold.
 
 We introduce **Helical M-RoPE**, unifying three mechanisms under one learned raster-causal (`0.000000` future-patch leak) visual novelty signal inside unmodified FlashAttention and `FlexAttention`:
 1. a patch-matched event clock $C_{f,k} = \sum_{\tau < f} g_{\tau,k}$ ($d_g = 32$, $S_{-1,p,k} = \mathbf{0}$, $\gamma_k \in (0, 0.95)$) using pre-$\tanh$ mean pooling (`1/K`-linear on sparse discrete patch-change events, with explicit smooth-motion quadratic $1-\cos(\Delta\theta) \approx \Delta\theta^2/2$ limits analyzed in `paper/main.tex` §3.1);
